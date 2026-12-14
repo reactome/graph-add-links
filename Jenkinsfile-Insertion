@@ -92,13 +92,20 @@ pipeline{
 			}
 			steps {
 				script {
+					def indexes = [
+						":DatabaseObject(dbId)",
+						":ReferenceSequence(dbId)",
+						":DatabaseIdentifier(dbId)",
+						":ReferenceDatabase(dbId)",
+						":InstanceEdit(dbId)",
+						":ReferenceGeneProduct(dbId)"
+					]
 					withCredentials([usernamePassword(credentialsId: 'neo4jUsernamePassword', passwordVariable: 'neo4jPass', usernameVariable: 'neo4jUser')]){
-						sh "cypher-shell -u ${neo4jUser} -p ${neo4jPass} \"CREATE INDEX ON :DatabaseObject(dbId);\""
-						sh "cypher-shell -u ${neo4jUser} -p ${neo4jPass} \"CREATE INDEX ON :ReferenceSequence(dbId);\""
-						sh "cypher-shell -u ${neo4jUser} -p ${neo4jPass} \"CREATE INDEX ON :DatabaseIdentifier(dbId);\""
-						sh "cypher-shell -u ${neo4jUser} -p ${neo4jPass} \"CREATE INDEX ON :ReferenceDatabase(dbId);\""
-						sh "cypher-shell -u ${neo4jUser} -p ${neo4jPass} \"CREATE INDEX ON :InstanceEdit(dbId);\""
-						sh "cypher-shell -u ${neo4jUser} -p ${neo4jPass} \"CREATE INDEX ON :ReferenceGeneProduct(dbId)\""
+						for (String index : indexes) {
+							// \$ leaves the credentials for the shell to expand, so Groovy never puts them in the command;
+							// only the index is substituted by Groovy.
+							sh "cypher-shell -u \"\$neo4jUser\" -p \"\$neo4jPass\" \"CREATE INDEX ON ${index};\""
+						}
 					}
 				}
 			}
