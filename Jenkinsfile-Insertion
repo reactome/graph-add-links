@@ -11,6 +11,17 @@ def jarFile = "target/graph-add-links-jar-with-dependencies.jar"
 pipeline{
 	agent any
 
+	parameters{
+		string(
+			name: 'START_FROM_RESOURCE',
+			defaultValue: '',
+			description: 'Leave empty to insert every resource. To resume after a failed resource: restore the ' +
+				'graph.db.before.addlinks.<resource>.<release> dump left by the failed run, then enter that resource ' +
+				'name here (exactly as --list_resources prints it). Insertion starts from that resource, and the ' +
+				'pre-AddLinks backup and the index creation are skipped.'
+		)
+	}
+
 	stages{
 
 		// This stage checks that upstream projects AddLinks-Download and Orthoinference were run successfully for their last build.
@@ -28,6 +39,13 @@ pipeline{
 		stage('Setup: Download AddLinks files from S3 bucket'){
 			steps{
 				script{
+					// A failed run leaves the downloads in /tmp (they are only deleted by the archive stage),
+					// and moving a fresh copy over them would fail.
+					if (resumeFromResource() && fileExists('/tmp/add-links-downloads')) {
+						echo "Resuming from ${resumeFromResource()}: reusing the downloads already in /tmp/add-links-downloads"
+						return
+					}
+
 					def releaseVersion = utils.getReleaseVersion()
 					def downloadsArchive = "addlinks-downloads-v${releaseVersion}.tar"
 					sh "aws s3 --no-progress cp ${env.S3_RELEASE_DIRECTORY_URL}/${releaseVersion}/add_links/downloads/data/${downloadsArchive}.gz ."
@@ -41,7 +59,11 @@ pipeline{
 		}
 
 		// This stage backs up the graph database before it is modified.
+		// Skipped when resuming: the database has already been modified, and this backup already exists.
 		stage('Setup: Backup graph database before AddLinks insertion'){
+			when{
+				expression{ !resumeFromResource() }
+			}
 			steps{
 				script{
 					def releaseVersion = utils.getReleaseVersion()
@@ -63,7 +85,11 @@ pipeline{
 		}
 
 		// This stage adds indexes for Neo4j to speed-up the add-links insertion of nodes and relationships
+		// Skipped when resuming: the indexes are created before the first per-resource backup, so the restored dump has them.
 		stage('Setup: Add Neo4j indexes for efficiency') {
+			when{
+				expression{ !resumeFromResource() }
+			}
 			steps {
 				script {
 					withCredentials([usernamePassword(credentialsId: 'neo4jUsernamePassword', passwordVariable: 'neo4jPass', usernameVariable: 'neo4jUser')]){
@@ -88,11 +114,22 @@ pipeline{
 		//   sudo service neo4j stop
 		//   sudo neo4j-admin load --from=./graph.db.before.addlinks.<resource>.<release> --database=graph.db --force
 		//   sudo service neo4j start
+		// then rerun the job with START_FROM_RESOURCE set to <resource>.
 		stage('Main: AddLinks Insertions'){
 			steps{
 				script{
 					def releaseVersion = utils.getReleaseVersion()
-					def resourceNames = getResourceNames(jarFile)
+					def allResourceNames = getResourceNames(jarFile)
+					def resourceNames = allResourceNames
+					def startResource = resumeFromResource()
+					if (startResource) {
+						resourceNames = resourcesStartingFrom(allResourceNames, startResource)
+						if (resourceNames == null) {
+							error("START_FROM_RESOURCE '${startResource}' is not a supported resource. " +
+								"Supported resources: ${allResourceNames.join(', ')}")
+						}
+						echo "Resuming from ${startResource}: skipping ${allResourceNames.size() - resourceNames.size()} resources"
+					}
 					echo "AddLinks will insert ${resourceNames.size()} resources: ${resourceNames.join(', ')}"
 
 					// The jar reads the config (including personId, used for the InstanceEdit) from the file given
@@ -184,6 +221,22 @@ def parseResourceNames(String output) {
 		.readLines()
 		.collect { it.trim() }
 		.findAll { it ==~ /[A-Za-z0-9_]+/ }
+}
+
+// The resource to resume insertion from, or an empty string when every resource should be inserted.
+def resumeFromResource() {
+	return params.START_FROM_RESOURCE?.trim() ?: ''
+}
+
+// Returns the resources from startResource to the end of the list, or null if startResource is not in it.
+// Copied into a new list: a subList view is not serializable, which a pipeline's variables must be.
+@NonCPS
+def resourcesStartingFrom(List resourceNames, String startResource) {
+	def startIndex = resourceNames.indexOf(startResource)
+	if (startIndex < 0) {
+		return null
+	}
+	return new ArrayList(resourceNames.subList(startIndex, resourceNames.size()))
 }
 
 // Dumps the graph database to the given file in the workspace. Neo4j is stopped for the dump,
