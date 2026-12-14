@@ -6,6 +6,8 @@ import org.reactome.release.jenkins.utilities.Utilities
 // Shared library maintained at 'release-jenkins-utils' repository.
 def utils = new Utilities()
 
+def jarFile = "target/graph-add-links-jar-with-dependencies.jar"
+
 pipeline{
 	agent any
 
@@ -44,9 +46,9 @@ pipeline{
 				script{
 					def releaseVersion = utils.getReleaseVersion()
 
-					sh "sudo service neo4j stop"
-					sh "sudo neo4j-admin dump --database=graph.db --to=./graph.db.before.addlinks.${releaseVersion}"
-					sh "sudo service neo4j start"
+					// No "rm -f" first: if this backup already exists, the dump fails rather than
+					// overwrite the pre-AddLinks state with a partly inserted one on a rerun.
+					backupGraphDatabase("graph.db.before.addlinks.${releaseVersion}")
 				}
 			}
 		}
@@ -78,16 +80,52 @@ pipeline{
 
 		// This stage runs the insertion component of AddLinks. It will build links to various external resources and connect them to the relevant instances.
 		// It also connects these linkouts to ReferenceDatabase objects that pertain to their original resource.
+		//
+		// Each resource the jar supports (from --list_resources) is inserted in its own stage. Before each resource,
+		// the graph database is dumped to graph.db.before.addlinks.<resource>.<release>, and the previous resource's
+		// dump is deleted, so only the most recent one is kept on disk. If a resource fails, its dump is left in the
+		// workspace and holds the database as it was just before that resource. To roll back:
+		//   sudo service neo4j stop
+		//   sudo neo4j-admin load --from=./graph.db.before.addlinks.<resource>.<release> --database=graph.db --force
+		//   sudo service neo4j start
 		stage('Main: AddLinks Insertions'){
 			steps{
 				script{
+					def releaseVersion = utils.getReleaseVersion()
+					def resourceNames = getResourceNames(jarFile)
+					echo "AddLinks will insert ${resourceNames.size()} resources: ${resourceNames.join(', ')}"
+
 					withCredentials([file(credentialsId: 'Config', variable: 'ConfigFile')]){
 						// Take personId from config file and update it in addlinks.properties before building jar file.
 						updatePersonIdInProperties("${ConfigFile}")
 
 						sh "cp $ConfigFile src/main/resources/config.properties"
-						sh """java -Xmx${env.JAVA_MEM_MAX}m -jar target/graph-add-links-1.0-SNAPSHOT-jar-with-dependencies.jar --insertions --config $ConfigFile"""
-						sh "rm -f src/main/resources/config.properties"
+						try {
+							def previousBackup = null
+							for (String resourceName : resourceNames) {
+								stage("Main: Insert ${resourceName}"){
+									def backup = "graph.db.before.addlinks.${resourceName}.${releaseVersion}"
+									sh "sudo rm -f ./${backup}"
+									backupGraphDatabase(backup)
+
+									// The new backup includes everything the previous one held.
+									if (previousBackup) {
+										sh "sudo rm -f ./${previousBackup}"
+									}
+									previousBackup = backup
+
+									sh """java -Xmx${env.JAVA_MEM_MAX}m -jar ${jarFile} --insertions --resources ${resourceName} --config $ConfigFile"""
+								}
+							}
+
+							// Every resource succeeded: the last intermediate backup is no longer needed.
+							// The pre-AddLinks backup from the setup stage is kept.
+							if (previousBackup) {
+								sh "sudo rm -f ./${previousBackup}"
+							}
+						} finally {
+							sh "rm -f src/main/resources/config.properties"
+						}
 					}
 				}
 			}
@@ -136,4 +174,54 @@ def updatePersonIdInProperties(configFile) {
 	).trim()
 	sh "git checkout src/main/resources/addlinks.properties"
 	sh "sed -i -e 's/executeAsPersonID=/executeAsPersonID=${personId}/g' src/main/resources/addlinks.properties"
+}
+
+// Returns the names of the resources the jar supports, as printed by its --list_resources option.
+def getResourceNames(jarFile) {
+	def output = sh(
+		script: "java -jar ${jarFile} --list_resources",
+		returnStdout: true
+	)
+	def resourceNames = parseResourceNames(output)
+	if (resourceNames.isEmpty()) {
+		error("No resource names found in the output of --list_resources:\n${output}")
+	}
+	return resourceNames
+}
+
+// Log lines can also go to stdout, so only take the single-word lines after the header.
+@NonCPS
+def parseResourceNames(String output) {
+	def header = "Supported Resource Names:"
+	def headerIndex = output.indexOf(header)
+	if (headerIndex < 0) {
+		return []
+	}
+	return output.substring(headerIndex + header.length())
+		.readLines()
+		.collect { it.trim() }
+		.findAll { it ==~ /[A-Za-z0-9_]+/ }
+}
+
+// Dumps the graph database to the given file in the workspace. Neo4j is stopped for the dump,
+// and is always started again and waited for, even if the dump fails.
+def backupGraphDatabase(dumpFile) {
+	sh "sudo service neo4j stop"
+	try {
+		sh "sudo neo4j-admin dump --database=graph.db --to=./${dumpFile}"
+	} finally {
+		sh "sudo service neo4j start"
+		waitForNeo4j()
+	}
+}
+
+// Neo4j takes a while to accept connections after it starts; wait until a query succeeds.
+def waitForNeo4j() {
+	withCredentials([usernamePassword(credentialsId: 'neo4jUsernamePassword', passwordVariable: 'neo4jPass', usernameVariable: 'neo4jUser')]){
+		timeout(time: 10, unit: 'MINUTES') {
+			waitUntil {
+				sh(script: 'cypher-shell -u "$neo4jUser" -p "$neo4jPass" "RETURN 1;" > /dev/null 2>&1', returnStatus: true) == 0
+			}
+		}
+	}
 }
