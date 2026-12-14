@@ -95,36 +95,30 @@ pipeline{
 					def resourceNames = getResourceNames(jarFile)
 					echo "AddLinks will insert ${resourceNames.size()} resources: ${resourceNames.join(', ')}"
 
+					// The jar reads the config (including personId, used for the InstanceEdit) from the file given
+					// with --config, so nothing needs to be copied into src/main/resources.
 					withCredentials([file(credentialsId: 'Config', variable: 'ConfigFile')]){
-						// Take personId from config file and update it in addlinks.properties before building jar file.
-						updatePersonIdInProperties("${ConfigFile}")
+						def previousBackup = null
+						for (String resourceName : resourceNames) {
+							stage("Main: Insert ${resourceName}"){
+								def backup = "graph.db.before.addlinks.${resourceName}.${releaseVersion}"
+								sh "sudo rm -f ./${backup}"
+								backupGraphDatabase(backup)
 
-						sh "cp $ConfigFile src/main/resources/config.properties"
-						try {
-							def previousBackup = null
-							for (String resourceName : resourceNames) {
-								stage("Main: Insert ${resourceName}"){
-									def backup = "graph.db.before.addlinks.${resourceName}.${releaseVersion}"
-									sh "sudo rm -f ./${backup}"
-									backupGraphDatabase(backup)
-
-									// The new backup includes everything the previous one held.
-									if (previousBackup) {
-										sh "sudo rm -f ./${previousBackup}"
-									}
-									previousBackup = backup
-
-									sh """java -Xmx${env.JAVA_MEM_MAX}m -jar ${jarFile} --insertions --resources ${resourceName} --config $ConfigFile"""
+								// The new backup includes everything the previous one held.
+								if (previousBackup) {
+									sh "sudo rm -f ./${previousBackup}"
 								}
-							}
+								previousBackup = backup
 
-							// Every resource succeeded: the last intermediate backup is no longer needed.
-							// The pre-AddLinks backup from the setup stage is kept.
-							if (previousBackup) {
-								sh "sudo rm -f ./${previousBackup}"
+								sh """java -Xmx${env.JAVA_MEM_MAX}m -jar ${jarFile} --insertions --resources ${resourceName} --config $ConfigFile"""
 							}
-						} finally {
-							sh "rm -f src/main/resources/config.properties"
+						}
+
+						// Every resource succeeded: the last intermediate backup is no longer needed.
+						// The pre-AddLinks backup from the setup stage is kept.
+						if (previousBackup) {
+							sh "sudo rm -f ./${previousBackup}"
 						}
 					}
 				}
@@ -163,17 +157,6 @@ pipeline{
 			}
 		}
 	}
-}
-
-// Localized method for swapping the personId from the addlinks.properties file.
-// TODO: Add method to shared groovy library.
-def updatePersonIdInProperties(configFile) {
-		def personId = sh (
-		script: "grep personId $configFile | cut -d = -f2",
-		returnStdout: true
-	).trim()
-	sh "git checkout src/main/resources/addlinks.properties"
-	sh "sed -i -e 's/executeAsPersonID=/executeAsPersonID=${personId}/g' src/main/resources/addlinks.properties"
 }
 
 // Returns the names of the resources the jar supports, as printed by its --list_resources option.
