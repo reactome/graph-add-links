@@ -29,11 +29,12 @@ public class OtherIdentifiersCreator implements IdentifierCreator {
 
     private static final Logger logger = LogManager.getLogger();
 
-    private final Map<String, Set<String>> uniprotToResourceIdentifiers;
+    // Reactome species name (Species.displayName) -> UniProt accession -> other identifiers
+    private final Map<String, Map<String, Set<String>>> speciesToUniProtToOtherIdentifiers;
     private Map<Long, List<String>> referenceGeneProductDbIdToOtherIdentifiers;
 
-    public OtherIdentifiersCreator(Map<String, Set<String>> uniProtToResourceIdentifiers) {
-        this.uniprotToResourceIdentifiers = uniProtToResourceIdentifiers;
+    public OtherIdentifiersCreator(Map<String, Map<String, Set<String>>> speciesToUniProtToOtherIdentifiers) {
+        this.speciesToUniProtToOtherIdentifiers = speciesToUniProtToOtherIdentifiers;
     }
 
 //    public void insertIdentifiers() throws IOException, URISyntaxException {
@@ -92,23 +93,32 @@ public class OtherIdentifiersCreator implements IdentifierCreator {
     private Map<IdentifierNode, Set<String>> getReferenceGeneProductToOtherIdentifiers() {
         Map<IdentifierNode, Set<String>> referenceGeneProductToOtherIdentifiers = new HashMap<>();
 
-        List<IdentifierNode> uniProtNodes = getIdentifierNodes();
-        for (IdentifierNode uniProtNode : uniProtNodes) {
-            Set<String> otherIdentifiers = this.uniprotToResourceIdentifiers.get(uniProtNode.getIdentifier());
-            if (otherIdentifiers != null) {
-                referenceGeneProductToOtherIdentifiers.put(uniProtNode, otherIdentifiers);
+        for (ReferenceGeneProduct referenceGeneProduct : getReferenceGeneProducts()) {
+            // Only use identifiers from the ReferenceGeneProduct's own species: EnsEMBL BioMart can map the same
+            // UniProt accession to genes of different species
+            Map<String, Set<String>> uniProtToOtherIdentifiers =
+                this.speciesToUniProtToOtherIdentifiers.get(referenceGeneProduct.getSpeciesName());
+            if (uniProtToOtherIdentifiers == null) {
+                continue;
+            }
+
+            Set<String> otherIdentifiers = uniProtToOtherIdentifiers.get(referenceGeneProduct.getIdentifier());
+            if (otherIdentifiers != null && !otherIdentifiers.isEmpty()) {
+                referenceGeneProductToOtherIdentifiers.put(referenceGeneProduct, otherIdentifiers);
             }
         }
         return referenceGeneProductToOtherIdentifiers;
     }
 
-    private List<IdentifierNode> getIdentifierNodes() {
+    private List<ReferenceGeneProduct> getReferenceGeneProducts() {
         return ReferenceGeneProduct.fetchReferenceGeneProductsForUniProtIdentifiers(getUniProtIdentifiers())
             .values().stream().flatMap(Collection::stream).collect(Collectors.toList());
     }
 
     private Set<String> getUniProtIdentifiers() {
-        return this.uniprotToResourceIdentifiers.keySet();
+        return this.speciesToUniProtToOtherIdentifiers.values().stream()
+            .flatMap(uniProtToOtherIdentifiers -> uniProtToOtherIdentifiers.keySet().stream())
+            .collect(Collectors.toSet());
     }
 
     private boolean existsInDatabase(IdentifierNode sourceIdentifierNode, String otherIdentifier) {

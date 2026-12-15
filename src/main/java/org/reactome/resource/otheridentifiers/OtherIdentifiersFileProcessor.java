@@ -3,14 +3,25 @@ package org.reactome.resource.otheridentifiers;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.reactome.fileprocessors.FileProcessor;
+import org.reactome.otheridentifiers.EnsEMBLBioMartUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
+ * Builds, per species, the mapping of UniProt accession to "other identifiers" (microarray probes, GO terms,
+ * NCBI Gene ids) using EnsEMBL BioMart files.
+ *
+ * The mapping is kept separate per species: a UniProt accession is joined only to EnsEMBL genes listed in the
+ * UniProt file for the same species, and those genes only to identifiers in the same species' other identifiers
+ * file. EnsEMBL BioMart can list cross-species UniProt accessions for a gene (e.g. Drosophila genes whose
+ * "uniprotswissprot" cross-reference is a mouse accession), so merging all species into one map would attach
+ * one species' identifiers to another species' ReferenceGeneProducts.
+ *
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  * Created 7/11/2024
  */
@@ -20,59 +31,95 @@ public class OtherIdentifiersFileProcessor implements FileProcessor {
 
     private List<Path> uniProtFilePaths;
     private List<Path> otherIdentifiersFilePaths;
-    private Map<String, Set<String>> uniProtToResourceIdentifiers;
+    private Map<String, Map<String, Set<String>>> speciesToUniProtToOtherIdentifiers;
 
     public OtherIdentifiersFileProcessor(List<Path> uniProtFilePaths, List<Path> otherIdentifiersFilePaths) {
         this.uniProtFilePaths = uniProtFilePaths;
         this.otherIdentifiersFilePaths = otherIdentifiersFilePaths;
     }
 
+    /**
+     * Not supported: a mapping keyed only by UniProt accession can't keep species apart.
+     * Use {@link #getSpeciesToUniProtToOtherIdentifiers()} instead.
+     */
     @Override
-    public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
-        if (this.uniProtToResourceIdentifiers == null || this.uniProtToResourceIdentifiers.isEmpty()) {
-            this.uniProtToResourceIdentifiers = getUniProtIdentifiersToOtherIdentifiers();
-        }
-        return this.uniProtToResourceIdentifiers;
+    public Map<String, Set<String>> getSourceToResourceIdentifiers() {
+        throw new UnsupportedOperationException(
+            "Other identifiers must be scoped by species; use getSpeciesToUniProtToOtherIdentifiers()"
+        );
     }
 
-    private Map<String, Set<String>> getUniProtIdentifiersToOtherIdentifiers() throws IOException {
-        logger.info("Getting UniProt to Other Identifiers mapping");
-        Map<String, Set<String>> uniProtIdentifiersToOtherIdentifiers = new HashMap<>();
+    /**
+     * @return Map of Reactome species name (Species.displayName) to a map of UniProt accession to the other
+     * identifiers of the EnsEMBL genes of that species which the accession maps to
+     * @throws IOException Thrown if unable to read a BioMart file
+     */
+    public Map<String, Map<String, Set<String>>> getSpeciesToUniProtToOtherIdentifiers() throws IOException {
+        if (this.speciesToUniProtToOtherIdentifiers == null) {
+            this.speciesToUniProtToOtherIdentifiers = createSpeciesToUniProtToOtherIdentifiers();
+        }
+        return this.speciesToUniProtToOtherIdentifiers;
+    }
+
+    private Map<String, Map<String, Set<String>>> createSpeciesToUniProtToOtherIdentifiers() throws IOException {
+        logger.info("Getting UniProt to Other Identifiers mapping per species");
+
+        Map<String, Path> speciesToUniProtFilePath = getSpeciesToFilePath(getUniProtFilePaths());
+        Map<String, Path> speciesToOtherIdentifiersFilePath = getSpeciesToFilePath(getOtherIdentifiersFilePaths());
+        warnOfUnpairedSpecies(speciesToUniProtFilePath, speciesToOtherIdentifiersFilePath);
+
+        Map<String, Map<String, Set<String>>> speciesToUniProtToOtherIdentifiers = new LinkedHashMap<>();
+        for (String bioMartSpeciesName : speciesToUniProtFilePath.keySet()) {
+            Path otherIdentifiersFilePath = speciesToOtherIdentifiersFilePath.get(bioMartSpeciesName);
+            if (otherIdentifiersFilePath == null) {
+                continue;
+            }
+
+            Map<String, Set<String>> uniProtToOtherIdentifiers = getUniProtIdentifiersToOtherIdentifiers(
+                speciesToUniProtFilePath.get(bioMartSpeciesName), otherIdentifiersFilePath
+            );
+            logger.info(bioMartSpeciesName + ": " + uniProtToOtherIdentifiers.size() +
+                " UniProt accessions with other identifiers");
+
+            speciesToUniProtToOtherIdentifiers.put(
+                EnsEMBLBioMartUtils.getReactomeSpeciesName(bioMartSpeciesName), uniProtToOtherIdentifiers
+            );
+        }
+
+        logger.info("Finished getting UniProt to Other Identifiers mapping per species");
+        return speciesToUniProtToOtherIdentifiers;
+    }
+
+    private Map<String, Set<String>> getUniProtIdentifiersToOtherIdentifiers(
+        Path uniProtFilePath, Path otherIdentifiersFilePath) throws IOException {
 
         Map<String, Set<String>> uniProtIdentifiersToEnsEMBLGeneIdentifiers =
-            getUniProtIdentifiersToEnsEMBLGeneIdentifiers();
+            getUniProtIdentifiersToEnsEMBLGeneIdentifiers(uniProtFilePath);
 
         Set<String> ensEMBLGeneIdentifiers = getEnsEMBLGeneIdentifiers(uniProtIdentifiersToEnsEMBLGeneIdentifiers);
         Map<String, Set<String>> ensEMBLGeneIdentifiersToOtherIdentifiers =
-            getEnsEMBLGeneIdentifiersToOtherIdentifiers(ensEMBLGeneIdentifiers);
+            getEnsEMBLGeneIdentifiersToOtherIdentifiers(otherIdentifiersFilePath, ensEMBLGeneIdentifiers);
 
-
-        for (String uniProtIdentifier : uniProtIdentifiersToEnsEMBLGeneIdentifiers.keySet()) {
-            for (String ensEMBLGeneIdentifier : uniProtIdentifiersToEnsEMBLGeneIdentifiers.get(uniProtIdentifier)) {
-                for (String otherIdentifier : ensEMBLGeneIdentifiersToOtherIdentifiers.computeIfAbsent(ensEMBLGeneIdentifier, k -> new HashSet<>())) {
-                    uniProtIdentifiersToOtherIdentifiers.computeIfAbsent(uniProtIdentifier, k -> new HashSet<>()).add(otherIdentifier);
+        Map<String, Set<String>> uniProtIdentifiersToOtherIdentifiers = new HashMap<>();
+        for (Map.Entry<String, Set<String>> entry : uniProtIdentifiersToEnsEMBLGeneIdentifiers.entrySet()) {
+            for (String ensEMBLGeneIdentifier : entry.getValue()) {
+                Set<String> otherIdentifiers = ensEMBLGeneIdentifiersToOtherIdentifiers.get(ensEMBLGeneIdentifier);
+                if (otherIdentifiers != null) {
+                    uniProtIdentifiersToOtherIdentifiers
+                        .computeIfAbsent(entry.getKey(), k -> new HashSet<>()).addAll(otherIdentifiers);
                 }
             }
-//            logger.info(uniProtIdentifier);
-//            for (String ensemblProteinIdentifier : getUniProtIdentifiersToEnsemblGeneIdentifiers().get(uniProtIdentifier)) {
-//                logger.info(ensemblProteinIdentifier);
-//                for (String ensemblTranscriptIdentifier : getEnsemblProteinIdentifiersToEnsemblTranscriptIdentifiers().computeIfAbsent(ensemblProteinIdentifier, k -> new ArrayList<>())) {
-//                    logger.info(ensemblTranscriptIdentifier);
-
-            //   }
-            //}
         }
-        logger.info("Finished getting UniProt to Other Identifiers mapping");
         return uniProtIdentifiersToOtherIdentifiers;
     }
 
-    private Map<String, Set<String>> getEnsEMBLGeneIdentifiersToOtherIdentifiers(Set<String> ensEMBLGeneIdentifiers)
-        throws IOException {
+    private Map<String, Set<String>> getEnsEMBLGeneIdentifiersToOtherIdentifiers(
+        Path otherIdentifiersFilePath, Set<String> ensEMBLGeneIdentifiers) throws IOException {
 
         Map<String, Set<String>> ensEMBLGeneIdentifiersToOtherIdentifiers = new HashMap<>();
 
-        for (Path otherIdentifiersFilePath : getOtherIdentifiersFilePaths()) {
-            Files.lines(otherIdentifiersFilePath).forEach(otherIdentifierFileLine -> {
+        try (Stream<String> lines = Files.lines(otherIdentifiersFilePath)) {
+            lines.forEach(otherIdentifierFileLine -> {
                 String ensEMBLGeneIdentifier = parseEnsEMBLGeneIdentifierFromFileLine(otherIdentifierFileLine);
                 String otherIdentifier = parseOtherIdentifierFromFileLine(otherIdentifierFileLine);
 
@@ -86,26 +133,13 @@ public class OtherIdentifiersFileProcessor implements FileProcessor {
         return ensEMBLGeneIdentifiersToOtherIdentifiers;
     }
 
-//    private Map<String, List<String>> getEnsemblProteinIdentifiersToEnsemblTranscriptIdentifiers() throws IOException {
-//        Map<String, List<String>> ensemblProteinIdentifiersToEnsemblTranscriptIdentifiers = new HashMap<>();
-//
-//        List<String> otherIdentifiersFileLines = Files.readAllLines(getOtherIdentifiersFilePath());
-//        for (String otherIdentifierFileLine : otherIdentifiersFileLines) {
-//            String ensemblProteinIdentifier = getEnsemblGeneIdentifier(otherIdentifierFileLine);
-//            String ensemblTranscriptIdentifier = getEnsemblTranscriptIdentifier(otherIdentifierFileLine);
-//
-//            ensemblProteinIdentifiersToEnsemblTranscriptIdentifiers.
-//                computeIfAbsent(ensemblProteinIdentifier, k -> new ArrayList<>()).add(ensemblTranscriptIdentifier);
-//        }
-//
-//        return ensemblProteinIdentifiersToEnsemblTranscriptIdentifiers;
-//    }
+    private Map<String, Set<String>> getUniProtIdentifiersToEnsEMBLGeneIdentifiers(Path uniProtFilePath)
+        throws IOException {
 
-    private Map<String, Set<String>> getUniProtIdentifiersToEnsEMBLGeneIdentifiers() throws IOException {
         Map<String, Set<String>> uniProtIdentifiersToEnsEMBLGeneIdentifiers = new HashMap<>();
 
-        for (Path uniProtFilePath : getUniProtFilePaths()) {
-            Files.lines(uniProtFilePath).forEach(uniProtFileLine -> {
+        try (Stream<String> lines = Files.lines(uniProtFilePath)) {
+            lines.forEach(uniProtFileLine -> {
                 String uniProtIdentifier = parseUniProtIdentifierFromFileLine(uniProtFileLine);
                 String ensEMBLGeneIdentifier = parseEnsEMBLGeneIdentifierFromFileLine(uniProtFileLine);
 
@@ -125,15 +159,60 @@ public class OtherIdentifiersFileProcessor implements FileProcessor {
             .collect(Collectors.toSet());
     }
 
+    /**
+     * Keys each BioMart file by its species, taken from the file name prefix (e.g. "mmusculus_uniprot" ->
+     * "mmusculus"), as set by the "localName" values in identifier-resources.json.
+     */
+    private Map<String, Path> getSpeciesToFilePath(List<Path> filePaths) {
+        Map<String, Path> speciesToFilePath = new LinkedHashMap<>();
+        for (Path filePath : filePaths) {
+            String bioMartSpeciesName = getBioMartSpeciesName(filePath);
+            // Fail fast on unknown species rather than silently skipping them
+            EnsEMBLBioMartUtils.getReactomeSpeciesName(bioMartSpeciesName);
+
+            Path previousFilePath = speciesToFilePath.put(bioMartSpeciesName, filePath);
+            if (previousFilePath != null) {
+                throw new IllegalStateException(
+                    "More than one file for species " + bioMartSpeciesName + ": " + previousFilePath + ", " + filePath
+                );
+            }
+        }
+        return speciesToFilePath;
+    }
+
+    static String getBioMartSpeciesName(Path filePath) {
+        String fileName = filePath.getFileName().toString();
+        int separatorIndex = fileName.indexOf('_');
+        if (separatorIndex <= 0) {
+            throw new IllegalArgumentException(
+                "Unable to determine species from BioMart file name " + fileName +
+                " (expected <biomartSpecies>_<suffix>)"
+            );
+        }
+        return fileName.substring(0, separatorIndex);
+    }
+
+    private void warnOfUnpairedSpecies(
+        Map<String, Path> speciesToUniProtFilePath, Map<String, Path> speciesToOtherIdentifiersFilePath) {
+
+        for (String species : speciesToUniProtFilePath.keySet()) {
+            if (!speciesToOtherIdentifiersFilePath.containsKey(species)) {
+                logger.warn("No other identifiers file configured for species " + species +
+                    "; its ReferenceGeneProducts will get no other identifiers");
+            }
+        }
+        for (String species : speciesToOtherIdentifiersFilePath.keySet()) {
+            if (!speciesToUniProtFilePath.containsKey(species)) {
+                logger.warn("No UniProt file configured for species " + species +
+                    "; its other identifiers file will be ignored");
+            }
+        }
+    }
+
     private String parseEnsEMBLGeneIdentifierFromFileLine(String fileLine) {
         final int ensEMBLGeneIndex = 0;
         return fileLine.split("\t")[ensEMBLGeneIndex];
     }
-
-//    private String getEnsemblTranscriptIdentifier(String line) {
-//        final int ensemblTranscriptIndex = 1;
-//        return line.split("\t")[ensemblTranscriptIndex];
-//    }
 
     private String parseUniProtIdentifierFromFileLine(String fileLine) {
         final int uniProtIndex = 3;
