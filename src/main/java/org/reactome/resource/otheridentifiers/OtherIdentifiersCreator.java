@@ -29,11 +29,12 @@ public class OtherIdentifiersCreator implements IdentifierCreator {
 
     private static final Logger logger = LogManager.getLogger();
 
-    private final Map<String, Set<String>> uniprotToResourceIdentifiers;
+    // Reactome species name (Species.displayName) -> UniProt accession -> other identifiers
+    private final Map<String, Map<String, Set<String>>> speciesToUniProtToOtherIdentifiers;
     private Map<Long, List<String>> referenceGeneProductDbIdToOtherIdentifiers;
 
-    public OtherIdentifiersCreator(Map<String, Set<String>> uniProtToResourceIdentifiers) {
-        this.uniprotToResourceIdentifiers = uniProtToResourceIdentifiers;
+    public OtherIdentifiersCreator(Map<String, Map<String, Set<String>>> speciesToUniProtToOtherIdentifiers) {
+        this.speciesToUniProtToOtherIdentifiers = speciesToUniProtToOtherIdentifiers;
     }
 
 //    public void insertIdentifiers() throws IOException, URISyntaxException {
@@ -50,15 +51,17 @@ public class OtherIdentifiersCreator implements IdentifierCreator {
 
         logger.info("Creating source database object to external identifiers map...");
 
-        Map<IdentifierNode, Set<String>> sourceToOtherIdentifiersMap =
-            getReferenceGeneProductToOtherIdentifiers();
+        Map<Long, Set<String>> referenceGeneProductDbIdToOtherIdentifiers =
+            getReferenceGeneProductDbIdToOtherIdentifiers();
 
-        logger.info("Source to database identifiers map created");
+        logger.info("Source to database identifiers map created for " +
+            referenceGeneProductDbIdToOtherIdentifiers.size() + " ReferenceGeneProducts");
 
         logger.info("Writing CSV");
-        for (IdentifierNode sourceIdentifierNode : sourceToOtherIdentifiersMap.keySet()) {
-            Set<String> otherIdentifiers = sourceToOtherIdentifiersMap.get(sourceIdentifierNode);
-            logger.debug("Identifier Node: " + sourceIdentifierNode);
+        for (Map.Entry<Long, Set<String>> entry : referenceGeneProductDbIdToOtherIdentifiers.entrySet()) {
+            long referenceGeneProductDbId = entry.getKey();
+            Set<String> otherIdentifiers = entry.getValue();
+            logger.debug("ReferenceGeneProduct dbId: " + referenceGeneProductDbId);
             logger.debug("Other Identifiers: " + otherIdentifiers);
 
             String otherIdentifiersNotInDatabase =
@@ -67,7 +70,7 @@ public class OtherIdentifiersCreator implements IdentifierCreator {
                 .sorted()
                 .collect(Collectors.joining(";"));
 
-            writeCSVForIdentifier(sourceIdentifierNode, otherIdentifiersNotInDatabase);
+            writeCSVForIdentifier(referenceGeneProductDbId, otherIdentifiersNotInDatabase);
 
         }
         logger.info("CSV data complete");
@@ -89,26 +92,40 @@ public class OtherIdentifiersCreator implements IdentifierCreator {
         return Paths.get(new File("src/main/resources/reference_creator_csv").getAbsolutePath());
     }
 
-    private Map<IdentifierNode, Set<String>> getReferenceGeneProductToOtherIdentifiers() {
-        Map<IdentifierNode, Set<String>> referenceGeneProductToOtherIdentifiers = new HashMap<>();
+    /**
+     * Keyed by dbId, not by ReferenceGeneProduct: ReferenceGeneProduct.equals/hashCode compare only the UniProt
+     * accession, so a canonical ReferenceGeneProduct and its ReferenceIsoforms (which share the accession) would
+     * collapse into one map key and only one of them would get other identifiers.
+     */
+    private Map<Long, Set<String>> getReferenceGeneProductDbIdToOtherIdentifiers() {
+        Map<Long, Set<String>> referenceGeneProductDbIdToOtherIdentifiers = new HashMap<>();
 
-        List<IdentifierNode> uniProtNodes = getIdentifierNodes();
-        for (IdentifierNode uniProtNode : uniProtNodes) {
-            Set<String> otherIdentifiers = this.uniprotToResourceIdentifiers.get(uniProtNode.getIdentifier());
-            if (otherIdentifiers != null) {
-                referenceGeneProductToOtherIdentifiers.put(uniProtNode, otherIdentifiers);
+        for (ReferenceGeneProduct referenceGeneProduct : getReferenceGeneProducts()) {
+            // Only use identifiers from the ReferenceGeneProduct's own species: EnsEMBL BioMart can map the same
+            // UniProt accession to genes of different species
+            Map<String, Set<String>> uniProtToOtherIdentifiers =
+                this.speciesToUniProtToOtherIdentifiers.get(referenceGeneProduct.getSpeciesName());
+            if (uniProtToOtherIdentifiers == null) {
+                continue;
+            }
+
+            Set<String> otherIdentifiers = uniProtToOtherIdentifiers.get(referenceGeneProduct.getIdentifier());
+            if (otherIdentifiers != null && !otherIdentifiers.isEmpty()) {
+                referenceGeneProductDbIdToOtherIdentifiers.put(referenceGeneProduct.getDbId(), otherIdentifiers);
             }
         }
-        return referenceGeneProductToOtherIdentifiers;
+        return referenceGeneProductDbIdToOtherIdentifiers;
     }
 
-    private List<IdentifierNode> getIdentifierNodes() {
+    private List<ReferenceGeneProduct> getReferenceGeneProducts() {
         return ReferenceGeneProduct.fetchReferenceGeneProductsForUniProtIdentifiers(getUniProtIdentifiers())
             .values().stream().flatMap(Collection::stream).collect(Collectors.toList());
     }
 
     private Set<String> getUniProtIdentifiers() {
-        return this.uniprotToResourceIdentifiers.keySet();
+        return this.speciesToUniProtToOtherIdentifiers.values().stream()
+            .flatMap(uniProtToOtherIdentifiers -> uniProtToOtherIdentifiers.keySet().stream())
+            .collect(Collectors.toSet());
     }
 
     private boolean existsInDatabase(IdentifierNode sourceIdentifierNode, String otherIdentifier) {
@@ -161,11 +178,11 @@ public class OtherIdentifiersCreator implements IdentifierCreator {
         );
     }
 
-    private void writeCSVForIdentifier(IdentifierNode sourceIdentifierNode, String otherIdentifier)
+    private void writeCSVForIdentifier(long referenceGeneProductDbId, String otherIdentifier)
         throws IOException, URISyntaxException {
 
         final String line = String.join(",",
-            String.valueOf(sourceIdentifierNode.getDbId()),
+            String.valueOf(referenceGeneProductDbId),
             otherIdentifier
         ).concat(System.lineSeparator());
 

@@ -13,7 +13,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -39,20 +42,44 @@ public class EnsEMBLBioMartUtils {
     }
 
     public static List<String> getBioMartSpeciesNames() {
-        return Arrays.asList(
-            "btaurus",
-            "celegans",
-            "clfamiliaris",
-            "dmelanogaster",
-            "drerio",
-            "ggallus",
-            "hsapiens",
-            "mmusculus",
-            "rnorvegicus",
-            "scerevisiae",
-            "sscrofa",
-            "xtropicalis"
-        );
+        return new ArrayList<>(BIOMART_SPECIES_NAME_TO_REACTOME_SPECIES_NAME.keySet());
+    }
+
+    /**
+     * Returns the Reactome species name (Species.displayName) for an EnsEMBL BioMart dataset species prefix
+     * (e.g. "mmusculus" -> "Mus musculus").
+     *
+     * @param bioMartSpeciesName EnsEMBL BioMart species name (dataset name without the "_gene_ensembl" suffix)
+     * @return Reactome species display name
+     * @throws IllegalArgumentException if the BioMart species name has no known Reactome species
+     */
+    public static String getReactomeSpeciesName(String bioMartSpeciesName) {
+        String reactomeSpeciesName = BIOMART_SPECIES_NAME_TO_REACTOME_SPECIES_NAME.get(bioMartSpeciesName);
+        if (reactomeSpeciesName == null) {
+            throw new IllegalArgumentException(
+                "No Reactome species name known for EnsEMBL BioMart species '" + bioMartSpeciesName + "'. " +
+                "Add it to EnsEMBLBioMartUtils.BIOMART_SPECIES_NAME_TO_REACTOME_SPECIES_NAME"
+            );
+        }
+        return reactomeSpeciesName;
+    }
+
+    private static final Map<String, String> BIOMART_SPECIES_NAME_TO_REACTOME_SPECIES_NAME;
+    static {
+        Map<String, String> speciesNames = new LinkedHashMap<>();
+        speciesNames.put("btaurus", "Bos taurus");
+        speciesNames.put("celegans", "Caenorhabditis elegans");
+        speciesNames.put("clfamiliaris", "Canis familiaris");
+        speciesNames.put("dmelanogaster", "Drosophila melanogaster");
+        speciesNames.put("drerio", "Danio rerio");
+        speciesNames.put("ggallus", "Gallus gallus");
+        speciesNames.put("hsapiens", "Homo sapiens");
+        speciesNames.put("mmusculus", "Mus musculus");
+        speciesNames.put("rnorvegicus", "Rattus norvegicus");
+        speciesNames.put("scerevisiae", "Saccharomyces cerevisiae");
+        speciesNames.put("sscrofa", "Sus scrofa");
+        speciesNames.put("xtropicalis", "Xenopus tropicalis");
+        BIOMART_SPECIES_NAME_TO_REACTOME_SPECIES_NAME = Collections.unmodifiableMap(speciesNames);
     }
 
     public static Path getOutputDirectory() {
