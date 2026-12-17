@@ -145,10 +145,10 @@
             "downloads": [
                 {
                     "type": "file",
-                    "baseURL": "https://ftp.ebi.ac.uk/pub/databases/genenames/vgnc/tsv/",
-                    "fileName": "vgnc_gene_set_All.txt.gz",
+                    "baseURL": "https://storage.googleapis.com/public-download-files/vgnc/tsv/all/",
+                    "fileName": "all_vgnc_gene_set_All.tsv",
                     "fileNameIsRegex": false,
-                    "localName": "vgnc_gene_set_All.txt.gz"
+                    "localName": "all_vgnc_gene_set_All.tsv"
                 }
             ],
             "referenceDatabase": {
