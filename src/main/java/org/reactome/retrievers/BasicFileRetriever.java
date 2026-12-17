@@ -1,13 +1,16 @@
 package org.reactome.retrievers;
 
 import org.reactome.DownloadInfo;
-import org.reactome.utils.ConfigParser;
 
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -22,7 +25,8 @@ public class BasicFileRetriever extends FileRetriever {
 
     @Override
     public void downloadFile() throws IOException {
-        Files.createDirectories(ConfigParser.getDownloadDirectoryPath());
+        Path localFilePath = getDownloadable().getLocalFilePath();
+        Files.createDirectories(localFilePath.toAbsolutePath().getParent());
 
         HttpURLConnection httpURLConnection = (HttpURLConnection) getResourceFileRemoteURL().openConnection();
         httpURLConnection.addRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8");
@@ -31,10 +35,31 @@ public class BasicFileRetriever extends FileRetriever {
         httpURLConnection.setConnectTimeout(twoMinutes());
         httpURLConnection.setReadTimeout(twoMinutes());
 
-        ReadableByteChannel remoteFileByteChannel = Channels.newChannel(httpURLConnection.getInputStream());
-        FileOutputStream localFileOutputStream = new FileOutputStream(getDownloadable().getLocalFilePath().toFile());
+        // Download to a temporary file and move it into place once complete, so the local file is never seen
+        // partially written and a failed download leaves no truncated file behind
+        Path temporaryFilePath = Files.createTempFile(
+            localFilePath.toAbsolutePath().getParent(), localFilePath.getFileName().toString(), ".part"
+        );
+        try {
+            try (ReadableByteChannel remoteFileByteChannel = Channels.newChannel(httpURLConnection.getInputStream());
+                 FileChannel temporaryFileChannel = FileChannel.open(temporaryFilePath, StandardOpenOption.WRITE)) {
 
-        localFileOutputStream.getChannel().transferFrom(remoteFileByteChannel, 0, Long.MAX_VALUE);
+                long bytesTransferred = temporaryFileChannel.transferFrom(remoteFileByteChannel, 0, Long.MAX_VALUE);
+
+                // A connection dropped part way through the body reads as a normal end of stream, so compare
+                // against the advertised length (when the server gives one) to catch a truncated download
+                long expectedBytes = httpURLConnection.getContentLengthLong();
+                if (expectedBytes >= 0 && bytesTransferred != expectedBytes) {
+                    throw new IOException("Incomplete download of " + getResourceFileRemoteURL() + ": received " +
+                        bytesTransferred + " of " + expectedBytes + " bytes");
+                }
+            }
+            Files.move(
+                temporaryFilePath, localFilePath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
+            );
+        } finally {
+            Files.deleteIfExists(temporaryFilePath);
+        }
     }
 
     protected int twoMinutes() {
