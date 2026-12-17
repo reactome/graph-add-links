@@ -1032,11 +1032,10 @@
             "downloads": [
                 {
                     "type": "file",
-                    "baseURL": "http://www.orphadata.org/data/BDD_partners/",
-                    "fileName": "genes_diseases_external_references.xml",
+                    "baseURL": "https://www.orphadata.com/data/xml/",
+                    "fileName": "en_product6.xml",
                     "fileNameIsRegex": false,
-                    "localName": "genes_diseases_external_references.xml",
-                    "needsCredentials": true
+                    "localName": "en_product6.xml"
                 }
             ],
             "referenceDatabase": {
