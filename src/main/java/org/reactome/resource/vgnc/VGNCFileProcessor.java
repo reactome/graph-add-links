@@ -6,10 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.*;
-
-import static org.reactome.utils.FileUtils.unzipFile;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -28,12 +25,10 @@ public class VGNCFileProcessor implements FileProcessor {
 
     @Override
     public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
-        unzipFile(getFilePath());
-
         if (uniProtToResourceIdentifiers == null || uniProtToResourceIdentifiers.isEmpty()) {
             this.uniProtToResourceIdentifiers = new HashMap<>();
 
-            Files.lines(getUnzippedFilePath(), StandardCharsets.ISO_8859_1).skip(1).forEach(line -> {
+            Files.lines(getFilePath(), StandardCharsets.ISO_8859_1).skip(1).forEach(line -> {
                 String[] lineColumns = line.split("\t");
                 String vgncId = lineColumns[VGNC_IDENTIFIER_INDEX].replace("VGNC:","");
                 String uniProtIdsString = lineColumns.length > UNIPROT_IDENTIFIER_INDEX ?
@@ -50,11 +45,6 @@ public class VGNCFileProcessor implements FileProcessor {
         }
 
         return this.uniProtToResourceIdentifiers;
-    }
-
-    private Path getUnzippedFilePath() {
-        String unzippedFilePathAsString = getFilePath().toString().replace(".gz","");
-        return Paths.get(unzippedFilePathAsString);
     }
 
     private Path getFilePath() {
