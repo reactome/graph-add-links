@@ -98,27 +98,6 @@
                 "accessURL": "https://www.hmdb.ca/metabolites/###ID###"
             }
         },
-        "IntEnz": {
-            "identifierType": "DatabaseIdentifier",
-            "downloads": [
-                {
-                    "type": "file",
-                    "baseURL": "https://ftp.expasy.org/databases/enzyme/",
-                    "fileName": "enzyme.dat",
-                    "fileNameIsRegex": false,
-                    "localName": "IntEnz.dat"
-                }
-            ],
-            "referenceDatabase": {
-                "names": [
-                    "IntEnz",
-                    "Integrated relational Enzyme database"
-                ],
-                "url": "https://www.ebi.ac.uk/intenz",
-                "accessURL": "https://www.ebi.ac.uk/intenz/query?cmd=SearchEC&amp;ec=###ID###",
-                "resourceIdentifier": "MIR:00100001"
-            }
-        },
         "ExplorEnz": {
             "identifierType": "DatabaseIdentifier",
             "downloads": [
