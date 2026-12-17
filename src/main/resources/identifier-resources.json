@@ -119,6 +119,47 @@
                 "resourceIdentifier": "MIR:00100001"
             }
         },
+        "ExplorEnz": {
+            "identifierType": "DatabaseIdentifier",
+            "downloads": [
+                {
+                    "type": "file",
+                    "baseURL": "https://ftp.expasy.org/databases/enzyme/",
+                    "fileName": "enzyme.dat",
+                    "fileNameIsRegex": false,
+                    "localName": "IntEnz.dat"
+                }
+            ],
+            "referenceDatabase": {
+                "names": [
+                    "ExplorEnz"
+                ],
+                "url": "https://www.enzyme-database.org/",
+                "accessURL": "https://www.enzyme-database.org/query.php?ec=###ID###",
+                "resourceIdentifier": "MIR:00100308"
+            }
+        },
+        "ENZYME": {
+            "identifierType": "DatabaseIdentifier",
+            "downloads": [
+                {
+                    "type": "file",
+                    "baseURL": "https://ftp.expasy.org/databases/enzyme/",
+                    "fileName": "enzyme.dat",
+                    "fileNameIsRegex": false,
+                    "localName": "IntEnz.dat"
+                }
+            ],
+            "referenceDatabase": {
+                "names": [
+                    "ExPASy ENZYME",
+                    "ENZYME"
+                ],
+                "url": "https://enzyme.expasy.org",
+                "accessURL": "https://enzyme.expasy.org/EC/###ID###",
+                "resourceIdentifier": "MIR:00100003"
+            }
+        },
         "HPA": {
             "identifierType": "DatabaseIdentifier",
             "downloads": [
