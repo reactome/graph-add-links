@@ -59,6 +59,7 @@ public class DownloadInfo {
         private JSONObject downloadInfoAsJSON;
 
         private URL baseRemoteURL;
+        private URL fileListURL;
         private String remoteFileName;
         private Boolean isRegexFileName;
         private String localFileName;
@@ -70,6 +71,7 @@ public class DownloadInfo {
             this.downloadInfoAsJSON = downloadInfoAsJSON;
 
             this.baseRemoteURL = retrieveBaseRemoteURL();
+            this.fileListURL = retrieveFileListURL();
             this.remoteFileName = retrieveRemoteFileName();
             this.isRegexFileName = retrieveIsRegexFileName();
             this.localFileName = retrieveLocalFileName();
@@ -80,6 +82,14 @@ public class DownloadInfo {
 
         public URL getBaseRemoteURL() {
             return this.baseRemoteURL;
+        }
+
+        /**
+         * @return URL of a page listing the available remote files, for resources whose remote file name is
+         * found by searching that page (optional: "fileListURL" in identifier-resources.json); null if not set
+         */
+        public URL getFileListURL() {
+            return this.fileListURL;
         }
 
         public String getRemoteFileName() {
@@ -120,6 +130,19 @@ public class DownloadInfo {
                 return new URL(baseURL);
             } catch (MalformedURLException e) {
                 throw new RuntimeException("Could not create base remote URL", e);
+            }
+        }
+
+        private URL retrieveFileListURL() {
+            if (!getDownloadInfoAsJSON().has("fileListURL")) {
+                return null;
+            }
+
+            String fileListURL = getDownloadInfoAsJSON().getString("fileListURL");
+            try {
+                return new URL(fileListURL);
+            } catch (MalformedURLException e) {
+                throw new RuntimeException("Could not create file list URL", e);
             }
         }
 
