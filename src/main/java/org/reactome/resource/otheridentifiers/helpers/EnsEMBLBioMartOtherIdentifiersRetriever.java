@@ -31,8 +31,9 @@ public class EnsEMBLBioMartOtherIdentifiersRetriever extends SingleRetriever {
         saveFile(getFilePath(), bioMartResponses);
     }
 
+    // The configured local file, which downloadFileIfNeeded() checks for freshness
     public Path getFilePath() {
-        return getOutputDirectory().resolve(getDownloadable().getSpecies() + "_microarray_go_ncbi_ids");
+        return getDownloadable().getLocalFilePath();
     }
 
     private List<String> getOtherIdentifierSearchTerms() throws IOException {
