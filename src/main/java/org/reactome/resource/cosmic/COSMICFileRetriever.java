@@ -1,5 +1,6 @@
 package org.reactome.resource.cosmic;
 
+import org.json.JSONObject;
 import org.reactome.DownloadInfo;
 import org.reactome.retrievers.AuthenticationBasicFileRetriever;
 import org.reactome.retrievers.Retriever;
@@ -65,16 +66,13 @@ public class COSMICFileRetriever implements Retriever {
             HttpURLConnection httpURLConnection = getHttpURLConnection(getResourceFileRemoteURL());
             httpURLConnection.setRequestProperty("Authorization", getAuthorizationHeaderValue());
 
+            // The scripted download endpoint answers with JSON such as {"url": "<signed download URL>"}
             BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(httpURLConnection.getInputStream()));
-            String urlToQuery = bufferedReader.lines().collect(Collectors.joining())
-                .replace("{", "")
-                .replace("}", "")
-                .replace("\"url\":", "")
-                .replaceAll("\"", "");
+            String response = bufferedReader.lines().collect(Collectors.joining());
 
             httpURLConnection.disconnect();
 
-            return new URL(urlToQuery);
+            return new URL(new JSONObject(response).getString("url"));
         }
 
         @Override

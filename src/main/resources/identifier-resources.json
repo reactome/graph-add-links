@@ -1322,10 +1322,10 @@
             "downloads": [
                 {
                     "type": "file",
-                    "baseURL": "https://cancer.sanger.ac.uk/cosmic/file_download/GRCh38/cosmic/v99/",
-                    "fileName": "CosmicMutantExport.tsv.gz",
+                    "baseURL": "https://cancer.sanger.ac.uk/api/mono/products/v1/downloads/scripted?bucket=downloads&path=grch38/cosmic/v105/",
+                    "fileName": "Cosmic_Genes_Tsv_v105_GRCh38.tar",
                     "fileNameIsRegex": false,
-                    "localName": "CosmicMutantExport.tsv.gz",
+                    "localName": "Cosmic_Genes_Tsv_v105_GRCh38.tar",
                     "needsCredentials": true
                 }
             ],
