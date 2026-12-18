@@ -8,9 +8,10 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -29,15 +30,39 @@ public class EnsEMBLBioMartUtils {
         return getContentFromURL(new URL(getBaseBioMartQueryURL() + bioMartQuery));
     }
 
+    /**
+     * Replaces the file with the lines of fileContent that have an identifier. The lines are written to a temporary
+     * file in the same directory and moved into place, so the file never holds a partial download and a fresh
+     * download never adds to an old one.
+     *
+     * @param filePath File to replace
+     * @param fileContent All lines of the file, e.g. the BioMart responses for every search term
+     * @throws IOException Thrown if the file can not be written
+     */
     public static void saveFile(Path filePath, List<String> fileContent) throws IOException {
+        List<String> linesWithIdentifier = new ArrayList<>();
         for (String fileContentLine : fileContent) {
             if (hasIdentifier(fileContentLine)) {
-                Files.write(
-                    filePath,
-                    fileContentLine.concat(System.lineSeparator()).getBytes(),
-                    StandardOpenOption.CREATE, StandardOpenOption.APPEND
-                );
+                linesWithIdentifier.add(fileContentLine);
             }
+        }
+
+        Path directory = filePath.toAbsolutePath().getParent();
+        Files.createDirectories(directory);
+        Path temporaryFilePath = Files.createTempFile(directory, filePath.getFileName().toString(), ".tmp");
+        try {
+            Files.write(temporaryFilePath, linesWithIdentifier);
+            moveIntoPlace(temporaryFilePath, filePath);
+        } finally {
+            Files.deleteIfExists(temporaryFilePath);
+        }
+    }
+
+    private static void moveIntoPlace(Path source, Path target) throws IOException {
+        try {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 

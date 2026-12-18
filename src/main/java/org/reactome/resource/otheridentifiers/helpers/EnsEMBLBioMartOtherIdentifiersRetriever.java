@@ -24,10 +24,11 @@ public class EnsEMBLBioMartOtherIdentifiersRetriever extends SingleRetriever {
 
     @Override
     public void downloadFile() throws IOException {
+        List<String> bioMartResponses = new ArrayList<>();
         for (String otherIdentifierSearchTerm : getOtherIdentifierSearchTerms()) {
-            List<String> bioMartResponse = queryBioMart(getDownloadable().getSpecies(), otherIdentifierSearchTerm);
-            saveFile(getFilePath(), bioMartResponse);
+            bioMartResponses.addAll(queryBioMart(getDownloadable().getSpecies(), otherIdentifierSearchTerm));
         }
+        saveFile(getFilePath(), bioMartResponses);
     }
 
     public Path getFilePath() {
