@@ -54,7 +54,21 @@ public class FlyBaseFileRetriever implements Retriever {
             }
 
             String remoteFileName = fileURLMatcher.group(1);
-            return new URL(getDownloadable().getBaseRemoteURL().toString().concat(remoteFileName));
+            return new URL(getReleaseBaseURL(remoteFileName).concat(remoteFileName));
+        }
+
+        /**
+         * FlyBase's "releases/current/" listing shows release-versioned file names (e.g.
+         * fbgn_NAseq_Uniprot_fb_2026_03.tsv.gz) that are not actually served from "current/" (404), only from
+         * the matching release directory (e.g. "releases/FB2026_03/").  Resolve "current" to that directory.
+         */
+        private String getReleaseBaseURL(String remoteFileName) {
+            String baseURL = getDownloadable().getBaseRemoteURL().toString();
+            Matcher releaseMatcher = Pattern.compile("_fb_(\\d{4}_\\d{2})\\.").matcher(remoteFileName);
+            if (!releaseMatcher.find() || !baseURL.contains("/current/")) {
+                return baseURL;
+            }
+            return baseURL.replace("/current/", "/FB" + releaseMatcher.group(1) + "/");
         }
 
         private String getBaseRemoteHTML() throws IOException {
