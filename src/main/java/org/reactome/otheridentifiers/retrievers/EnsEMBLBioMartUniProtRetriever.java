@@ -4,6 +4,7 @@ import org.reactome.DownloadInfo;
 import org.reactome.retrievers.SingleRetriever;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.reactome.otheridentifiers.EnsEMBLBioMartUtils.*;
@@ -20,9 +21,10 @@ public class EnsEMBLBioMartUniProtRetriever extends SingleRetriever {
 
     @Override
     public void downloadFile() throws IOException {
+        List<String> bioMartResponses = new ArrayList<>();
         for (String uniProtSearchTerm : getDownloadable().getSearchTerms()) {
-            List<String> bioMartResponse = queryBioMart(getDownloadable().getSpecies(), uniProtSearchTerm);
-            saveFile(getDownloadable().getLocalFilePath(), bioMartResponse);
+            bioMartResponses.addAll(queryBioMart(getDownloadable().getSpecies(), uniProtSearchTerm));
         }
+        saveFile(getDownloadable().getLocalFilePath(), bioMartResponses);
     }
 }

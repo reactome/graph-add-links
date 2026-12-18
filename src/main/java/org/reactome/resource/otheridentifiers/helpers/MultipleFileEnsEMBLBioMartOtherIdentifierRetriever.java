@@ -32,7 +32,7 @@ public class MultipleFileEnsEMBLBioMartOtherIdentifierRetriever implements Retri
         for (EnsEMBLBioMartOtherIdentifiersRetriever ensEMBLBioMartOtherIdentifiersRetriever :
             this.ensEMBLBioMartOtherIdentifiersRetrievers) {
 
-            ensEMBLBioMartOtherIdentifiersRetriever.downloadFile();
+            ensEMBLBioMartOtherIdentifiersRetriever.downloadFileIfNeeded();
         }
     }
 
