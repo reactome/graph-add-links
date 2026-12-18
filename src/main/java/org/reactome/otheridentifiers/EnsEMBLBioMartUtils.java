@@ -87,19 +87,58 @@ public class EnsEMBLBioMartUtils {
     }
 
     public static List<String> getContentFromURL(URL url) throws IOException {
-        HttpURLConnection httpURLConnection = (HttpURLConnection) url.openConnection();
-        if (httpURLConnection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-            throw new RuntimeException("Unable to connect to url " + url);
-        }
+        HttpURLConnection httpURLConnection = openFollowingRedirects(url);
+        try {
+            int responseCode = httpURLConnection.getResponseCode();
+            if (responseCode != HttpURLConnection.HTTP_OK) {
+                throw new RuntimeException(
+                    "Unable to connect to url " + httpURLConnection.getURL() + " (HTTP " + responseCode + ")"
+                );
+            }
 
-        List<String> urlContent = new ArrayList<>();
-        BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(httpURLConnection.getInputStream()));
-        String line;
-        while ((line = bufferedReader.readLine()) != null) {
-            urlContent.add(line);
+            List<String> urlContent = new ArrayList<>();
+            try (BufferedReader bufferedReader =
+                     new BufferedReader(new InputStreamReader(httpURLConnection.getInputStream()))) {
+                String line;
+                while ((line = bufferedReader.readLine()) != null) {
+                    urlContent.add(line);
+                }
+            }
+            return urlContent;
+        } finally {
+            httpURLConnection.disconnect();
         }
+    }
 
-        return urlContent;
+    /**
+     * Opens a connection to the url, following redirects itself: HttpURLConnection does not follow 308
+     * (Permanent Redirect), which www.ensembl.org BioMart now answers with to send requests to an archive host.
+     */
+    private static HttpURLConnection openFollowingRedirects(URL url) throws IOException {
+        final int maxRedirects = 5;
+        URL currentURL = url;
+        for (int redirectCount = 0; ; redirectCount++) {
+            HttpURLConnection httpURLConnection = (HttpURLConnection) currentURL.openConnection();
+            httpURLConnection.setInstanceFollowRedirects(false);
+            int responseCode = httpURLConnection.getResponseCode();
+            String location = httpURLConnection.getHeaderField("Location");
+            if (!isRedirect(responseCode) || location == null) {
+                return httpURLConnection;
+            }
+            httpURLConnection.disconnect();
+            if (redirectCount >= maxRedirects) {
+                throw new RuntimeException("Too many redirects starting from url " + url);
+            }
+            currentURL = new URL(currentURL, location);
+        }
+    }
+
+    private static boolean isRedirect(int responseCode) {
+        return responseCode == HttpURLConnection.HTTP_MOVED_PERM
+            || responseCode == HttpURLConnection.HTTP_MOVED_TEMP
+            || responseCode == HttpURLConnection.HTTP_SEE_OTHER
+            || responseCode == 307
+            || responseCode == 308;
     }
 
     public static String getBaseBioMartURL() {
