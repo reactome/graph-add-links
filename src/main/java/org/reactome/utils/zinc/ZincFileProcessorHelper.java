@@ -41,6 +41,10 @@ public class ZincFileProcessorHelper {
 
     public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
         if (uniProtToResourceIdentifiers == null || uniProtToResourceIdentifiers.isEmpty()) {
+            if (ZincCaptchaDetector.isCaptchaPage(getFilePath())) {
+                throw ZincCaptchaDetector.captchaException(getFilePath().toString());
+            }
+
             this.uniProtToResourceIdentifiers = new HashMap<>();
 
             Files.lines(getFilePath(), StandardCharsets.ISO_8859_1).skip(1).forEach(line -> {
@@ -66,6 +70,10 @@ public class ZincFileProcessorHelper {
         accessURL = accessURL.replace("###ID###", zincId).replaceFirst("/$", ".csv");
         try {
             List<String> contents = getURLContent(accessURL);
+            if (ZincCaptchaDetector.isCaptchaPage(contents)) {
+                // Fail rather than return true (the CAPTCHA page has several lines) or false for every identifier
+                throw ZincCaptchaDetector.captchaException(accessURL);
+            }
 
             return contents.size() > 1;
         } catch (IOException e) {

@@ -1,12 +1,12 @@
 package org.reactome.resource.zincinvestigational;
 
-import org.reactome.retrievers.SingleFileBasicFileRetriever;
+import org.reactome.utils.zinc.ZincSingleFileRetriever;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  *         Created 1/30/2024
  */
-public class ZincInvestigationalFileRetriever extends SingleFileBasicFileRetriever {
+public class ZincInvestigationalFileRetriever extends ZincSingleFileRetriever {
 
     public ZincInvestigationalFileRetriever() {
         super("ZincInvestigational");

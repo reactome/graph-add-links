@@ -1,12 +1,12 @@
 package org.reactome.resource.zinc;
 
-import org.reactome.retrievers.SingleFileBasicFileRetriever;
+import org.reactome.utils.zinc.ZincSingleFileRetriever;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  *         Created 11/20/2023
  */
-public class ZincFileRetriever extends SingleFileBasicFileRetriever {
+public class ZincFileRetriever extends ZincSingleFileRetriever {
 
     public ZincFileRetriever() {
         super("Zinc");
