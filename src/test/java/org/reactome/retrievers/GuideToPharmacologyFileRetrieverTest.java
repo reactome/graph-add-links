@@ -15,7 +15,15 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -34,6 +42,7 @@ public class GuideToPharmacologyFileRetrieverTest {
     private volatile String responseBody;
     private volatile String responseContentType;
     private volatile String receivedApiKey;
+    private volatile CountDownLatch bothRequestsArrived;
 
     @BeforeEach
     public void startServer() throws IOException {
@@ -50,9 +59,20 @@ public class GuideToPharmacologyFileRetrieverTest {
                 exchange.close();
                 return;
             }
+            CountDownLatch latch = bothRequestsArrived;
+            if (latch != null) {
+                // Hold each response until both downloads are in progress at the same time
+                latch.countDown();
+                try {
+                    latch.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             respond(exchange, responseContentType, responseBody);
         });
         server.createContext("/login.jsp", exchange -> respond(exchange, "text/html;charset=UTF-8", LOGIN_PAGE));
+        server.setExecutor(Executors.newCachedThreadPool());
         server.start();
     }
 
@@ -95,7 +115,7 @@ public class GuideToPharmacologyFileRetrieverTest {
 
         assertEquals(VALID_KEY, receivedApiKey);
         assertEquals(LIGANDS_CSV, read(localFile()));
-        assertFalse(Files.exists(partialFile()));
+        assertNoPartialFiles();
     }
 
     @Test
@@ -107,7 +127,7 @@ public class GuideToPharmacologyFileRetrieverTest {
         assertTrue(exception.getMessage().contains("302"), exception.getMessage());
         assertTrue(exception.getMessage().contains("/login.jsp"), exception.getMessage());
         assertFalse(Files.exists(localFile()), "no file, stale or login page, may be left for insertion");
-        assertFalse(Files.exists(partialFile()));
+        assertNoPartialFiles();
     }
 
     @Test
@@ -127,7 +147,7 @@ public class GuideToPharmacologyFileRetrieverTest {
         assertThrows(IOException.class, () -> retriever(VALID_KEY).downloadFile());
 
         assertFalse(Files.exists(localFile()));
-        assertFalse(Files.exists(partialFile()));
+        assertNoPartialFiles();
     }
 
     @Test
@@ -138,7 +158,32 @@ public class GuideToPharmacologyFileRetrieverTest {
 
         assertTrue(exception.getMessage().contains("Chebi ID"), exception.getMessage());
         assertFalse(Files.exists(localFile()));
-        assertFalse(Files.exists(partialFile()));
+        assertNoPartialFiles();
+    }
+
+    @Test
+    public void simultaneousDownloadsOfTheSameFileDoNotShareAPartialFile() throws Exception {
+        // GTPLigands and PharmacoDB both download to gtp-ligands.csv, and resources are downloaded in parallel
+        bothRequestsArrived = new CountDownLatch(2);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<?>> downloads = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                GuideToPharmacologyFileRetriever retriever = retriever(VALID_KEY);
+                downloads.add(executor.submit(() -> {
+                    retriever.downloadFile();
+                    return null;
+                }));
+            }
+            for (Future<?> download : downloads) {
+                download.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertEquals(LIGANDS_CSV, read(localFile()));
+        assertNoPartialFiles();
     }
 
     @Test
@@ -194,8 +239,12 @@ public class GuideToPharmacologyFileRetrieverTest {
         return downloadDirectory.resolve("gtp-ligands.csv");
     }
 
-    private Path partialFile() {
-        return downloadDirectory.resolve("gtp-ligands.csv.part");
+    private void assertNoPartialFiles() throws IOException {
+        try (Stream<Path> files = Files.list(downloadDirectory)) {
+            List<Path> partialFiles =
+                files.filter(file -> file.getFileName().toString().endsWith(".part")).collect(Collectors.toList());
+            assertTrue(partialFiles.isEmpty(), "partial files left behind: " + partialFiles);
+        }
     }
 
     private static String read(Path path) throws IOException {

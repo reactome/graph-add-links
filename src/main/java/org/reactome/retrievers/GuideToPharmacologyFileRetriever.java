@@ -72,14 +72,18 @@ public class GuideToPharmacologyFileRetriever extends BasicFileRetriever {
         Files.deleteIfExists(localFilePath);
 
         String apiKey = getApiKey();
-        Path partialFilePath = localFilePath.resolveSibling(localFilePath.getFileName() + ".part");
+        // A unique temporary file: GTPLigands and PharmacoDB both download to gtp-ligands.csv, in parallel
+        Path partialFilePath = Files.createTempFile(
+            localFilePath.toAbsolutePath().getParent(), localFilePath.getFileName() + ".", ".part"
+        );
         try {
             downloadTo(partialFilePath, apiKey);
             if (!isExpectedCSVFile(partialFilePath)) {
                 throw new IOException("Downloaded " + getDownloadable().getRemoteFileName() +
                     " from Guide to Pharmacology is not a CSV file with the columns " + getRequiredColumns());
             }
-            Files.move(partialFilePath, localFilePath, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(partialFilePath, localFilePath,
+                StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } finally {
             Files.deleteIfExists(partialFilePath);
         }
