@@ -44,7 +44,7 @@ goes through Spec Kit, and its spec lives in `specs/`.
 
 ## Review
 
-Every pull request gets an independent review before it is merged. The review
+Every pull request gets an adversarial review before it is merged, by someone (or a session) other than its author, and the codebase gets a periodic review; CLAUDE.md says how. The review
 checks the change against these principles.
 
 ## Governance

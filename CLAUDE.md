@@ -31,4 +31,41 @@ live in `specs/` so the team can read what was decided and what is done.
   its pull request whether it was run against the real resource, and if not, why.
 - **No credentials** in code, tests, logs or error messages: they belong in
   `config.properties` (see the README).
-- **Independent review** before merging.
+
+## Pull requests: adversarial review before merging
+
+Every pull request is reviewed before it is merged, small fixes included; scale
+the depth to the change. The reviewer's job is to break the change, not approve it.
+
+- **Who**: not the person or session that wrote the change. A human, or a fresh
+  agent session or subagent given only the diff, the touched files and this
+  checklist, not the author's reasoning. If your agent can't start one, ask a human.
+- **Checklist** (at least):
+  - wrong or stale links: could a failed, partial, redirected or error-page
+    download be processed and inserted as if it were real (constitution I)?
+  - one resource's change leaking into another's download, file or processing;
+    two resources racing over a shared file while retrievers run in parallel (II);
+  - failure paths: timeouts, empty or odd files, changed columns or formats,
+    errors swallowed into "nothing to insert";
+  - credentials: nothing committed, logged or put in an error message (IV);
+  - tests: do they fail without the change? Unit tests must not touch the
+    network or a live graph database;
+  - docs (README, `identifier-resources.json` comments, the PR description)
+    claiming more than the code does.
+- **Record** in the PR description: who reviewed (a person, or tool and model),
+  what was checked, and for each finding the fix commit or why it was rejected.
+  "No findings" still lists what was checked. Review again if the fixes change
+  behaviour.
+- Merge with a merge commit; the branch is deleted on merge.
+
+## Periodic review
+
+- At least every 5 merged pull requests or monthly, whichever comes first, review
+  the whole codebase or one area of it with fresh eyes (the same adversarial
+  stance and checklist), then turn the findings into specs, issues or fixes.
+  Record the review in `docs/reviews/YYYY-MM-DD-<area>.md`.
+- **Whoever opens a pull request checks whether one is due**: look at the newest
+  file in `docs/reviews/`; if it is over a month old, or 5 or more pull requests
+  have merged since (`gh pr list --state merged --search "merged:>YYYY-MM-DD"`),
+  run the periodic review before or alongside this pull request. With no file
+  there yet, one is due.
