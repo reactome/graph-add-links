@@ -1,14 +1,65 @@
 package org.reactome.retrievers;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.reactome.DownloadInfo;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class GuideToPharmacologyFileRetrieverTest {
+    private static final String VALID_KEY = "valid-key";
+    private static final String LIGANDS_CSV =
+        "\"# GtoPdb Version: 2026.4 - published: 2026-10-01\"\n" +
+        "\"Ligand id\",\"Name\",\"Chebi ID\",\"PubChem CID\"\n" +
+        "\"1\",\"ligand\",\"CHEBI:123\",\"456\"\n";
+    private static final String LOGIN_PAGE = "<!DOCTYPE html>\n<html><body>Login</body></html>\n";
+
+    @TempDir
+    Path downloadDirectory;
+
+    private HttpServer server;
+    private volatile String responseBody;
+    private volatile String responseContentType;
+    private volatile String receivedApiKey;
+
+    @BeforeEach
+    public void startServer() throws IOException {
+        responseBody = LIGANDS_CSV;
+        responseContentType = "text/csv";
+
+        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        // Behaves like gtopdb-downloads: a wrong or missing key is redirected to the login page
+        server.createContext("/gtopdb-downloads", exchange -> {
+            receivedApiKey = exchange.getRequestHeaders().getFirst(GuideToPharmacologyFileRetriever.API_KEY_HEADER);
+            if (!VALID_KEY.equals(receivedApiKey)) {
+                exchange.getResponseHeaders().add("Location", "/login.jsp");
+                exchange.sendResponseHeaders(302, -1);
+                exchange.close();
+                return;
+            }
+            respond(exchange, responseContentType, responseBody);
+        });
+        server.createContext("/login.jsp", exchange -> respond(exchange, "text/html;charset=UTF-8", LOGIN_PAGE));
+        server.start();
+    }
+
+    @AfterEach
+    public void stopServer() {
+        server.stop(0);
+    }
 
     @Test
     public void ligandsDownloadUsesFileQueryParameter() throws IOException {
@@ -36,5 +87,127 @@ public class GuideToPharmacologyFileRetrieverTest {
 
         assertTrue(GuideToPharmacologyFileRetriever.isGuideToPharmacologyDownload(downloadables.get(0)));
         assertFalse(GuideToPharmacologyFileRetriever.isGuideToPharmacologyDownload(downloadables.get(1)));
+    }
+
+    @Test
+    public void validKeyDownloadsCSVFile() throws IOException {
+        retriever(VALID_KEY).downloadFile();
+
+        assertEquals(VALID_KEY, receivedApiKey);
+        assertEquals(LIGANDS_CSV, read(localFile()));
+        assertFalse(Files.exists(partialFile()));
+    }
+
+    @Test
+    public void wrongKeyRedirectToLoginPageIsNotFollowedOrSaved() throws IOException {
+        writeStaleFile();
+
+        IOException exception = assertThrows(IOException.class, () -> retriever("wrong-key").downloadFile());
+
+        assertTrue(exception.getMessage().contains("302"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("/login.jsp"), exception.getMessage());
+        assertFalse(Files.exists(localFile()), "no file, stale or login page, may be left for insertion");
+        assertFalse(Files.exists(partialFile()));
+    }
+
+    @Test
+    public void missingKeyRemovesPreviousDownload() throws IOException {
+        writeStaleFile();
+
+        assertThrows(IllegalStateException.class, () -> retriever(null).downloadFile());
+
+        assertFalse(Files.exists(localFile()), "last release's file must not be left for insertion");
+    }
+
+    @Test
+    public void htmlResponseIsNotSaved() throws IOException {
+        responseContentType = "text/html;charset=UTF-8";
+        responseBody = LOGIN_PAGE;
+
+        assertThrows(IOException.class, () -> retriever(VALID_KEY).downloadFile());
+
+        assertFalse(Files.exists(localFile()));
+        assertFalse(Files.exists(partialFile()));
+    }
+
+    @Test
+    public void csvResponseWithoutExpectedColumnsIsNotSaved() throws IOException {
+        responseBody = "\"Some id\",\"Name\"\n\"1\",\"x\"\n";
+
+        IOException exception = assertThrows(IOException.class, () -> retriever(VALID_KEY).downloadFile());
+
+        assertTrue(exception.getMessage().contains("Chebi ID"), exception.getMessage());
+        assertFalse(Files.exists(localFile()));
+        assertFalse(Files.exists(partialFile()));
+    }
+
+    @Test
+    public void previouslySavedLoginPageIsNotAcceptedAsDownloadedFile() throws IOException {
+        GuideToPharmacologyFileRetriever retriever = retriever(VALID_KEY);
+
+        Files.write(localFile(), LOGIN_PAGE.getBytes(StandardCharsets.UTF_8));
+        assertFalse(retriever.isExpectedCSVFile(localFile()));
+
+        Files.write(localFile(), LIGANDS_CSV.getBytes(StandardCharsets.UTF_8));
+        assertTrue(retriever.isExpectedCSVFile(localFile()));
+    }
+
+    private GuideToPharmacologyFileRetriever retriever(String apiKey) {
+        DownloadInfo.Downloadable downloadable = new DownloadInfo("GTPLigands").getDownloadables().get(0);
+        URL serverURL = serverURL(downloadable.getRemoteFileName());
+        Path localFile = localFile();
+
+        return new GuideToPharmacologyFileRetriever(downloadable) {
+            @Override
+            protected URL getResourceFileRemoteURL() {
+                return serverURL;
+            }
+
+            @Override
+            protected Path getLocalFilePath() {
+                return localFile;
+            }
+
+            @Override
+            protected String getApiKey() {
+                if (apiKey == null) {
+                    throw new IllegalStateException("No Guide to Pharmacology API key found");
+                }
+                return apiKey;
+            }
+        };
+    }
+
+    private URL serverURL(String fileName) {
+        try {
+            return new URL("http://localhost:" + server.getAddress().getPort() + "/gtopdb-downloads?file=" + fileName);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private void writeStaleFile() throws IOException {
+        Files.write(localFile(), LIGANDS_CSV.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private Path localFile() {
+        return downloadDirectory.resolve("gtp-ligands.csv");
+    }
+
+    private Path partialFile() {
+        return downloadDirectory.resolve("gtp-ligands.csv.part");
+    }
+
+    private static String read(Path path) throws IOException {
+        return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+    }
+
+    private static void respond(HttpExchange exchange, String contentType, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().add("Content-Type", contentType);
+        exchange.sendResponseHeaders(200, bytes.length);
+        try (OutputStream outputStream = exchange.getResponseBody()) {
+            outputStream.write(bytes);
+        }
     }
 }
