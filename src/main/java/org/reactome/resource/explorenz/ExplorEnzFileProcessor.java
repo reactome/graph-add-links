@@ -9,6 +9,10 @@ import java.util.Map;
 import java.util.Set;
 
 /**
+ * ExplorEnz publishes no UniProt mapping of its own, so its links come from ExPASy's ENZYME file (enzyme.dat):
+ * both resources use the same EC numbers as identifiers, so a UniProt accession that ExPASy maps to an EC number is
+ * linked to that EC number's ExplorEnz entry.
+ *
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  *         Created 12/16/2026
  */
