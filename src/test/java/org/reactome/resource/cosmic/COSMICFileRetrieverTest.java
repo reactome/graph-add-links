@@ -1,16 +1,18 @@
 package org.reactome.resource.cosmic;
 
 import org.junit.jupiter.api.Test;
+import org.reactome.DownloadInfo;
 
+import java.net.MalformedURLException;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class COSMICFileRetrieverTest {
 
-    // Same pattern as the COSMIC "fileName" in identifier-resources.json
+    // The COSMIC "fileName" pattern from identifier-resources.json, so editing it there is tested here
     private static final Pattern GENES_FILE_PATTERN =
-        Pattern.compile("grch38/cosmic/v(\\d+)/Cosmic_Genes_Tsv_v\\1_GRCh38\\.tar");
+        Pattern.compile(new DownloadInfo("COSMIC").getDownloadables().get(0).getRemoteFileName());
 
     @Test
     public void highestReleaseIsChosen() {
@@ -43,6 +45,40 @@ public class COSMICFileRetrieverTest {
 
         assertEquals("grch38/cosmic/v105/Cosmic_Genes_Tsv_v105_GRCh38.tar",
             COSMICFileRetriever.getLatestRemoteFilePath(html, GENES_FILE_PATTERN));
+    }
+
+    @Test
+    public void longerPathsAreNotMatched() {
+        String html = fileEntry("grch38/cosmic/v105/Cosmic_Genes_Tsv_v105_GRCh38.tar") +
+            // A newer release's checksum or recompressed copy, or the same path under another directory
+            fileEntry("grch38/cosmic/v106/Cosmic_Genes_Tsv_v106_GRCh38.tar.md5") +
+            fileEntry("grch38/cosmic/v107/Cosmic_Genes_Tsv_v107_GRCh38.tar.gz") +
+            fileEntry("archive/grch38/cosmic/v108/Cosmic_Genes_Tsv_v108_GRCh38.tar") +
+            fileEntry("old_grch38/cosmic/v109/Cosmic_Genes_Tsv_v109_GRCh38.tar");
+
+        assertEquals("grch38/cosmic/v105/Cosmic_Genes_Tsv_v105_GRCh38.tar",
+            COSMICFileRetriever.getLatestRemoteFilePath(html, GENES_FILE_PATTERN));
+    }
+
+    @Test
+    public void signedDownloadURLIsReadFromTheEndpointReply() throws MalformedURLException {
+        assertEquals("https://example.org/Cosmic_Genes_Tsv_v105_GRCh38.tar?X-Amz-Signature=abc&X-Amz-Expires=3600",
+            COSMICFileRetriever.getSignedDownloadURL(
+                "{\"url\": \"https://example.org/Cosmic_Genes_Tsv_v105_GRCh38.tar?X-Amz-Signature=abc&X-Amz-Expires=3600\"}"
+            ).toString());
+    }
+
+    @Test
+    public void endpointReplyWithoutAURLIsRefused() {
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+            () -> COSMICFileRetriever.getSignedDownloadURL("{\"error\": \"https://example.org/?X-Amz-Signature=abc\"}"));
+        assertFalse(e.getMessage().contains("X-Amz-Signature"), "the reply is not echoed: " + e.getMessage());
+    }
+
+    @Test
+    public void endpointReplyThatIsNotJSONIsRefused() {
+        assertThrows(IllegalStateException.class,
+            () -> COSMICFileRetriever.getSignedDownloadURL("<html><body>Please log in</body></html>"));
     }
 
     @Test

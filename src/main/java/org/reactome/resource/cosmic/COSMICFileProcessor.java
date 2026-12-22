@@ -5,6 +5,8 @@ import org.reactome.fileprocessors.FileProcessor;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
@@ -22,6 +24,8 @@ import java.util.zip.GZIPInputStream;
  *         Created 1/1/2024
  */
 public class COSMICFileProcessor implements FileProcessor {
+    private static final Logger logger = LogManager.getLogger();
+
     // Found by name in the header of the COSMIC Genes file (Cosmic_Genes_vNN_GRCh38.tsv.gz), as HGNC's
     // columns are: a fixed position would silently read the wrong column if COSMIC reorders them.
     static final String GENE_SYMBOL_COLUMN = "GENE_SYMBOL";
@@ -72,8 +76,9 @@ public class COSMICFileProcessor implements FileProcessor {
         });
 
         if (uniProtIdentifierToCosmicGeneNames.isEmpty()) {
-            throw new IllegalStateException("No UniProt accession of the " + uniProtIdentifierToGeneNames.size() +
-                " human ReferenceGeneProduct accessions maps to a COSMIC gene in " + getFilePath());
+            throw new IllegalStateException("No UniProt accession maps to a COSMIC gene: " +
+                uniProtIdentifierToGeneNames.size() + " human ReferenceGeneProduct accessions were read from the " +
+                "graph database and " + cosmicGeneNames.size() + " gene symbols from " + getFilePath());
         }
         return uniProtIdentifierToCosmicGeneNames;
     }
@@ -88,6 +93,8 @@ public class COSMICFileProcessor implements FileProcessor {
             TarArchiveEntry entry;
             while ((entry = tarInputStream.getNextEntry()) != null) {
                 if (entry.isFile() && entry.getName().endsWith(".tsv.gz")) {
+                    // The local file name has no release in it; the file inside the archive does
+                    logger.info("Reading COSMIC genes from " + entry.getName() + " in " + getFilePath());
                     return readGeneSymbols(new BufferedReader(new InputStreamReader(
                         new GZIPInputStream(tarInputStream), StandardCharsets.ISO_8859_1)));
                 }

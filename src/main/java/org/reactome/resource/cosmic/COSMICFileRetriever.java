@@ -2,6 +2,7 @@ package org.reactome.resource.cosmic;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.reactome.DownloadInfo;
 import org.reactome.retrievers.AuthenticationBasicFileRetriever;
@@ -12,6 +13,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
@@ -72,6 +74,26 @@ public class COSMICFileRetriever implements Retriever {
         return latestRemoteFilePath;
     }
 
+    /**
+     * Reads the signed download URL from the COSMIC scripted download endpoint's reply,
+     * which is JSON such as {"url": "&lt;signed download URL&gt;"}.
+     *
+     * @param response Body of the scripted download endpoint's reply
+     * @return The signed download URL
+     * @throws IllegalStateException if the reply is not JSON with a "url" string; the message leaves out the
+     * reply itself, which could hold a signed URL
+     */
+    static URL getSignedDownloadURL(String response) throws MalformedURLException {
+        String signedURL;
+        try {
+            signedURL = new JSONObject(response).getString("url");
+        } catch (JSONException e) {
+            throw new IllegalStateException(
+                "The COSMIC scripted download endpoint did not answer with JSON holding a \"url\"");
+        }
+        return new URL(signedURL);
+    }
+
     private class COSMICAuthenticationFileRetriever extends AuthenticationBasicFileRetriever {
 
         public COSMICAuthenticationFileRetriever(DownloadInfo.Downloadable downloadable) {
@@ -116,13 +138,12 @@ public class COSMICFileRetriever implements Retriever {
             HttpURLConnection httpURLConnection = getHttpURLConnection(getResourceFileRemoteURL());
             httpURLConnection.setRequestProperty("Authorization", getAuthorizationHeaderValue());
 
-            // The scripted download endpoint answers with JSON such as {"url": "<signed download URL>"}
-            BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(httpURLConnection.getInputStream()));
-            String response = bufferedReader.lines().collect(Collectors.joining());
-
-            httpURLConnection.disconnect();
-
-            return new URL(new JSONObject(response).getString("url"));
+            try (BufferedReader bufferedReader = new BufferedReader(
+                     new InputStreamReader(httpURLConnection.getInputStream(), StandardCharsets.UTF_8))) {
+                return getSignedDownloadURL(bufferedReader.lines().collect(Collectors.joining()));
+            } finally {
+                httpURLConnection.disconnect();
+            }
         }
 
         @Override
