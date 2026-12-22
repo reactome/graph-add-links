@@ -156,22 +156,24 @@ public class EnsEMBLBioMartUtilsHttpTest {
         assertTrue(e.getMessage().contains("non-HTTP"), e.getMessage());
     }
 
-    // An https to http redirect cannot be served by the local http-only server, so the rule is tested directly
+    // An https to http redirect cannot be served by the local http-only server, so the rule is tested on
+    // resolveRedirect, the one call the redirect loop makes to both resolve and check each Location
     @Test
     public void refusesRedirectFromHttpsToHttp() {
-        IOException e = assertThrows(IOException.class, () -> EnsEMBLBioMartUtils.checkRedirectAllowed(
+        IOException e = assertThrows(IOException.class, () -> EnsEMBLBioMartUtils.resolveRedirect(
             new URL("https://www.ensembl.org/biomart/martservice?query=x"),
-            new URL("http://jun2026.archive.ensembl.org/biomart/martservice?query=x")
+            "http://jun2026.archive.ensembl.org/biomart/martservice?query=x"
         ));
         assertTrue(e.getMessage().contains("insecure"), e.getMessage());
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"http://a.org/x http://b.org/y", "http://a.org/x https://b.org/y",
-        "https://a.org/x https://b.org/y"})
-    public void allowsRedirectBetweenHttpUrlsWithoutDowngrade(String fromAndTo) throws IOException {
-        String[] urls = fromAndTo.split(" ");
-        EnsEMBLBioMartUtils.checkRedirectAllowed(new URL(urls[0]), new URL(urls[1]));
+        "https://a.org/x https://b.org/y", "https://a.org/biomart/x ../y https://a.org/y"})
+    public void allowsRedirectBetweenHttpUrlsWithoutDowngrade(String fromLocationAndExpected) throws IOException {
+        String[] parts = fromLocationAndExpected.split(" ");
+        String expected = parts.length > 2 ? parts[2] : parts[1];
+        assertEquals(new URL(expected), EnsEMBLBioMartUtils.resolveRedirect(new URL(parts[0]), parts[1]));
     }
 
     @Test

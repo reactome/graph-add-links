@@ -191,7 +191,7 @@ public class EnsEMBLBioMartUtils {
     /**
      * Opens a connection to the url, following redirects itself: HttpURLConnection does not follow 308
      * (Permanent Redirect), which www.ensembl.org BioMart now answers with to send requests to an archive host.
-     * Only redirects to http or https are followed, and never from https to http (see checkRedirectAllowed).
+     * Only redirects to http or https are followed, and never from https to http (see resolveRedirect).
      */
     private static HttpURLConnection openFollowingRedirects(
         URL url, int connectTimeoutMilliseconds, int readTimeoutMilliseconds) throws IOException {
@@ -218,21 +218,23 @@ public class EnsEMBLBioMartUtils {
             if (redirectCount >= MAX_REDIRECTS) {
                 throw new RuntimeException("Too many redirects starting from url " + url);
             }
-            URL redirectURL = new URL(currentURL, location);
-            checkRedirectAllowed(currentURL, redirectURL);
-            currentURL = redirectURL;
+            currentURL = resolveRedirect(currentURL, location);
         }
     }
 
     /**
-     * Refuses a redirect to anything but http or https, and from https to http: a downgrade would let anyone on
-     * the network path serve rows (and a completion stamp) that would be accepted as BioMart's.
+     * Returns the URL a redirect points to, resolving a relative Location against the URL that sent it, and refuses
+     * a redirect to anything but http or https, or from https to http: a downgrade would let anyone on the network
+     * path serve rows (and a completion stamp) that would be accepted as BioMart's. Resolving and checking in one
+     * place means both always use the same URL: the one that answered with the redirect.
      *
      * @param fromURL URL that answered with the redirect
-     * @param toURL URL the redirect points to
-     * @throws IOException if the redirect is not allowed
+     * @param location The redirect's Location header
+     * @return The URL to follow
+     * @throws IOException if the Location is malformed or the redirect is not allowed
      */
-    static void checkRedirectAllowed(URL fromURL, URL toURL) throws IOException {
+    static URL resolveRedirect(URL fromURL, String location) throws IOException {
+        URL toURL = new URL(fromURL, location);
         String toProtocol = toURL.getProtocol().toLowerCase();
         if (!toProtocol.equals("http") && !toProtocol.equals("https")) {
             throw new IOException("Refusing redirect from " + fromURL + " to non-HTTP url " + toURL);
@@ -240,6 +242,7 @@ public class EnsEMBLBioMartUtils {
         if (fromURL.getProtocol().equalsIgnoreCase("https") && toProtocol.equals("http")) {
             throw new IOException("Refusing redirect from " + fromURL + " to insecure url " + toURL);
         }
+        return toURL;
     }
 
     static final int MAX_REDIRECTS = 5;
