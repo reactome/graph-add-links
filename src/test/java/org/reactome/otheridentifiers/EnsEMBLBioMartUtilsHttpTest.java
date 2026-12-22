@@ -1,0 +1,194 @@
+package org.reactome.otheridentifiers;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Tests EnsEMBLBioMartUtils.getContentFromURL against a local HTTP server: redirects and timeouts.
+ */
+public class EnsEMBLBioMartUtilsHttpTest {
+
+    private static final int CONNECT_TIMEOUT_MILLISECONDS = 5000;
+    private static final int READ_TIMEOUT_MILLISECONDS = 5000;
+    private static final int SHORT_READ_TIMEOUT_MILLISECONDS = 300;
+
+    private HttpServer server;
+    private ExecutorService executor;
+    private CountDownLatch releaseStalledResponses;
+
+    @BeforeEach
+    public void startServer() throws IOException {
+        releaseStalledResponses = new CountDownLatch(1);
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        executor = Executors.newCachedThreadPool();
+        server.setExecutor(executor);
+
+        server.createContext("/content", exchange -> respond(exchange, 200, "line one\nline two\n"));
+        server.createContext("/missing", exchange -> respond(exchange, 404, "not here\n"));
+        // /redirect/{status}/{hops}: redirects with the status, through the number of hops, to /content
+        server.createContext("/redirect/", exchange -> {
+            String[] parts = exchange.getRequestURI().getPath().split("/");
+            int status = Integer.parseInt(parts[2]);
+            int hops = Integer.parseInt(parts[3]);
+            String location = hops <= 1 ? "/content" : "/redirect/" + status + "/" + (hops - 1);
+            redirect(exchange, status, location);
+        });
+        server.createContext("/absolute-redirect", exchange ->
+            redirect(exchange, 308, "http://" + hostAndPort() + "/content"));
+        server.createContext("/redirect-without-location", exchange -> respond(exchange, 308, ""));
+        server.createContext("/loop", exchange -> redirect(exchange, 308, "/loop"));
+        server.createContext("/stall-before-response", exchange -> {
+            awaitRelease();
+            respond(exchange, 200, "too late\n");
+        });
+        server.createContext("/stall-mid-body", exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream body = exchange.getResponseBody()) {
+                body.write("first line\n".getBytes(StandardCharsets.UTF_8));
+                body.flush();
+                awaitRelease();
+                body.write("second line\n".getBytes(StandardCharsets.UTF_8));
+            }
+        });
+
+        server.start();
+    }
+
+    @AfterEach
+    public void stopServer() throws InterruptedException {
+        releaseStalledResponses.countDown();
+        server.stop(0);
+        executor.shutdownNow();
+        executor.awaitTermination(5, TimeUnit.SECONDS);
+    }
+
+    @Test
+    public void readsContentWithoutRedirect() throws IOException {
+        assertEquals(Arrays.asList("line one", "line two"), get("/content"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {301, 302, 303, 307, 308})
+    public void followsRedirect(int status) throws IOException {
+        assertEquals(Arrays.asList("line one", "line two"), get("/redirect/" + status + "/1"));
+    }
+
+    @Test
+    public void followsAbsoluteRedirect() throws IOException {
+        assertEquals(Arrays.asList("line one", "line two"), get("/absolute-redirect"));
+    }
+
+    @Test
+    public void followsUpToMaximumRedirects() throws IOException {
+        assertEquals(
+            Arrays.asList("line one", "line two"),
+            get("/redirect/308/" + EnsEMBLBioMartUtils.MAX_REDIRECTS)
+        );
+    }
+
+    @Test
+    public void refusesMoreThanMaximumRedirects() {
+        RuntimeException e = assertThrows(RuntimeException.class,
+            () -> get("/redirect/308/" + (EnsEMBLBioMartUtils.MAX_REDIRECTS + 1)));
+        assertTrue(e.getMessage().contains("Too many redirects"), e.getMessage());
+    }
+
+    @Test
+    public void refusesRedirectLoop() {
+        RuntimeException e = assertThrows(RuntimeException.class, () -> get("/loop"));
+        assertTrue(e.getMessage().contains("Too many redirects"), e.getMessage());
+    }
+
+    @Test
+    public void redirectWithoutLocationIsReportedWithStatus() {
+        RuntimeException e = assertThrows(RuntimeException.class, () -> get("/redirect-without-location"));
+        assertTrue(e.getMessage().contains("HTTP 308"), e.getMessage());
+    }
+
+    @Test
+    public void errorStatusIsReportedWithStatusAndUrl() {
+        RuntimeException e = assertThrows(RuntimeException.class, () -> get("/missing"));
+        assertTrue(e.getMessage().contains("HTTP 404"), e.getMessage());
+        assertTrue(e.getMessage().contains("/missing"), e.getMessage());
+    }
+
+    @Test
+    public void errorStatusAfterRedirectReportsFinalUrl() {
+        server.createContext("/redirect-to-missing", exchange -> redirect(exchange, 308, "/missing"));
+
+        RuntimeException e = assertThrows(RuntimeException.class, () -> get("/redirect-to-missing"));
+        assertTrue(e.getMessage().contains("/missing (HTTP 404)"), e.getMessage());
+    }
+
+    @Test
+    public void timesOutWaitingForResponse() {
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () ->
+            assertThrows(SocketTimeoutException.class,
+                () -> getWithReadTimeout("/stall-before-response", SHORT_READ_TIMEOUT_MILLISECONDS))
+        );
+    }
+
+    @Test
+    public void timesOutWhenResponseStallsMidBody() {
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () ->
+            assertThrows(SocketTimeoutException.class,
+                () -> getWithReadTimeout("/stall-mid-body", SHORT_READ_TIMEOUT_MILLISECONDS))
+        );
+    }
+
+    private List<String> get(String path) throws IOException {
+        return getWithReadTimeout(path, READ_TIMEOUT_MILLISECONDS);
+    }
+
+    private List<String> getWithReadTimeout(String path, int readTimeoutMilliseconds) throws IOException {
+        return EnsEMBLBioMartUtils.getContentFromURL(
+            new URL("http://" + hostAndPort() + path), CONNECT_TIMEOUT_MILLISECONDS, readTimeoutMilliseconds
+        );
+    }
+
+    private String hostAndPort() {
+        return server.getAddress().getHostString() + ":" + server.getAddress().getPort();
+    }
+
+    private void awaitRelease() {
+        try {
+            releaseStalledResponses.await(30, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void redirect(HttpExchange exchange, int status, String location) throws IOException {
+        exchange.getResponseHeaders().set("Location", location);
+        respond(exchange, status, "");
+    }
+
+    private static void respond(HttpExchange exchange, int status, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.sendResponseHeaders(status, bytes.length == 0 ? -1 : bytes.length);
+        try (OutputStream responseBody = exchange.getResponseBody()) {
+            responseBody.write(bytes);
+        }
+    }
+}

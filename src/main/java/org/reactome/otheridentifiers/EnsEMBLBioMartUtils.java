@@ -125,7 +125,24 @@ public class EnsEMBLBioMartUtils {
     }
 
     public static List<String> getContentFromURL(URL url) throws IOException {
-        HttpURLConnection httpURLConnection = openFollowingRedirects(url);
+        return getContentFromURL(url, CONNECT_TIMEOUT_MILLISECONDS, READ_TIMEOUT_MILLISECONDS);
+    }
+
+    /**
+     * Returns the lines of the url's content, following redirects.
+     *
+     * @param url URL to read
+     * @param connectTimeoutMilliseconds Time allowed to open each connection
+     * @param readTimeoutMilliseconds Time allowed to wait for data (the response, or the next part of it)
+     * @return Lines of the content
+     * @throws java.net.SocketTimeoutException if a connection or read takes longer than allowed
+     * @throws IOException if the content cannot be read
+     */
+    static List<String> getContentFromURL(URL url, int connectTimeoutMilliseconds, int readTimeoutMilliseconds)
+        throws IOException {
+
+        HttpURLConnection httpURLConnection =
+            openFollowingRedirects(url, connectTimeoutMilliseconds, readTimeoutMilliseconds);
         try {
             int responseCode = httpURLConnection.getResponseCode();
             if (responseCode != HttpURLConnection.HTTP_OK) {
@@ -152,24 +169,32 @@ public class EnsEMBLBioMartUtils {
      * Opens a connection to the url, following redirects itself: HttpURLConnection does not follow 308
      * (Permanent Redirect), which www.ensembl.org BioMart now answers with to send requests to an archive host.
      */
-    private static HttpURLConnection openFollowingRedirects(URL url) throws IOException {
-        final int maxRedirects = 5;
+    private static HttpURLConnection openFollowingRedirects(
+        URL url, int connectTimeoutMilliseconds, int readTimeoutMilliseconds) throws IOException {
+
         URL currentURL = url;
         for (int redirectCount = 0; ; redirectCount++) {
             HttpURLConnection httpURLConnection = (HttpURLConnection) currentURL.openConnection();
             httpURLConnection.setInstanceFollowRedirects(false);
+            httpURLConnection.setConnectTimeout(connectTimeoutMilliseconds);
+            httpURLConnection.setReadTimeout(readTimeoutMilliseconds);
             int responseCode = httpURLConnection.getResponseCode();
             String location = httpURLConnection.getHeaderField("Location");
             if (!isRedirect(responseCode) || location == null) {
                 return httpURLConnection;
             }
             httpURLConnection.disconnect();
-            if (redirectCount >= maxRedirects) {
+            if (redirectCount >= MAX_REDIRECTS) {
                 throw new RuntimeException("Too many redirects starting from url " + url);
             }
             currentURL = new URL(currentURL, location);
         }
     }
+
+    static final int MAX_REDIRECTS = 5;
+    private static final int CONNECT_TIMEOUT_MILLISECONDS = 30 * 1000;
+    // BioMart can take minutes to start answering a large query, so this allows for a slow first byte
+    private static final int READ_TIMEOUT_MILLISECONDS = 5 * 60 * 1000;
 
     private static boolean isRedirect(int responseCode) {
         return responseCode == HttpURLConnection.HTTP_MOVED_PERM
