@@ -25,33 +25,47 @@ import java.util.Map;
  */
 public class EnsEMBLBioMartUtils {
 
+    /**
+     * Queries BioMart and returns only the response lines that have an identifier. Lines are filtered as they are
+     * read, so the rows without one (most rows of a microarray response) are never held in memory.
+     *
+     * @param bioMartSpeciesName EnsEMBL BioMart species name (e.g. "hsapiens")
+     * @param searchTerm BioMart attribute to retrieve alongside the gene, transcript and peptide identifiers
+     * @return Response lines whose search term column is not empty
+     * @throws IOException Thrown if BioMart can not be queried
+     */
     public static List<String> queryBioMart(String bioMartSpeciesName, String searchTerm) throws IOException {
         String bioMartQuery = URLEncoder.encode(getBioMartQuery(bioMartSpeciesName, searchTerm), "UTF-8");
-        return getContentFromURL(new URL(getBaseBioMartQueryURL() + bioMartQuery));
+        try (BufferedReader reader = openURL(new URL(getBaseBioMartQueryURL() + bioMartQuery))) {
+            return getLinesWithIdentifier(reader);
+        }
+    }
+
+    static List<String> getLinesWithIdentifier(BufferedReader reader) throws IOException {
+        List<String> linesWithIdentifier = new ArrayList<>();
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (hasIdentifier(line)) {
+                linesWithIdentifier.add(line);
+            }
+        }
+        return linesWithIdentifier;
     }
 
     /**
-     * Replaces the file with the lines of fileContent that have an identifier. The lines are written to a temporary
-     * file in the same directory and moved into place, so the file never holds a partial download and a fresh
-     * download never adds to an old one.
+     * Replaces the file with the given lines. The lines are written to a temporary file in the same directory and
+     * moved into place, so the file never holds a partial download and a fresh download never adds to an old one.
      *
      * @param filePath File to replace
      * @param fileContent All lines of the file, e.g. the BioMart responses for every search term
      * @throws IOException Thrown if the file can not be written
      */
     public static void saveFile(Path filePath, List<String> fileContent) throws IOException {
-        List<String> linesWithIdentifier = new ArrayList<>();
-        for (String fileContentLine : fileContent) {
-            if (hasIdentifier(fileContentLine)) {
-                linesWithIdentifier.add(fileContentLine);
-            }
-        }
-
         Path directory = filePath.toAbsolutePath().getParent();
         Files.createDirectories(directory);
         Path temporaryFilePath = Files.createTempFile(directory, filePath.getFileName().toString(), ".tmp");
         try {
-            Files.write(temporaryFilePath, linesWithIdentifier);
+            Files.write(temporaryFilePath, fileContent);
             moveIntoPlace(temporaryFilePath, filePath);
         } finally {
             Files.deleteIfExists(temporaryFilePath);
@@ -112,19 +126,22 @@ public class EnsEMBLBioMartUtils {
     }
 
     public static List<String> getContentFromURL(URL url) throws IOException {
+        List<String> urlContent = new ArrayList<>();
+        try (BufferedReader bufferedReader = openURL(url)) {
+            String line;
+            while ((line = bufferedReader.readLine()) != null) {
+                urlContent.add(line);
+            }
+        }
+        return urlContent;
+    }
+
+    private static BufferedReader openURL(URL url) throws IOException {
         HttpURLConnection httpURLConnection = (HttpURLConnection) url.openConnection();
         if (httpURLConnection.getResponseCode() != HttpURLConnection.HTTP_OK) {
             throw new RuntimeException("Unable to connect to url " + url);
         }
-
-        List<String> urlContent = new ArrayList<>();
-        BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(httpURLConnection.getInputStream()));
-        String line;
-        while ((line = bufferedReader.readLine()) != null) {
-            urlContent.add(line);
-        }
-
-        return urlContent;
+        return new BufferedReader(new InputStreamReader(httpURLConnection.getInputStream()));
     }
 
     public static String getBaseBioMartURL() {

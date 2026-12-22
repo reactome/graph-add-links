@@ -3,7 +3,9 @@ package org.reactome.otheridentifiers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -17,7 +19,8 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
 
 /**
- * saveFile replaces the file rather than appending to it, so downloading again never duplicates rows.
+ * BioMart responses keep only lines with an identifier, and saveFile replaces the file rather than appending to it,
+ * so downloading again never duplicates rows.
  */
 public class EnsEMBLBioMartUtilsTest {
 
@@ -25,16 +28,15 @@ public class EnsEMBLBioMartUtilsTest {
     Path tempDir;
 
     @Test
-    public void savesOnlyLinesWithAnIdentifier() throws IOException {
-        Path filePath = tempDir.resolve("species_uniprot");
-
-        EnsEMBLBioMartUtils.saveFile(filePath, Arrays.asList(
+    public void keepsOnlyResponseLinesWithAnIdentifier() throws IOException {
+        BufferedReader response = new BufferedReader(new StringReader(String.join("\n",
             "G1\tT1\tP1\tQ1",
             "G2\tT2\tP2\t",
-            "G3\tT3\tP3"
-        ));
+            "G3\tT3\tP3",
+            "G4\tT4\tP4\tQ4"
+        )));
 
-        assertThat(Files.readAllLines(filePath), contains("G1\tT1\tP1\tQ1"));
+        assertThat(EnsEMBLBioMartUtils.getLinesWithIdentifier(response), contains("G1\tT1\tP1\tQ1", "G4\tT4\tP4\tQ4"));
     }
 
     @Test
