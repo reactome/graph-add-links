@@ -11,3 +11,6 @@ downloads/
 logs/
 config.properties
 auth.properties
+
+# Claude Code: personal settings
+.claude/settings.local.json

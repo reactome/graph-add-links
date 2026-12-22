@@ -23,6 +23,8 @@ The following are the resources linked to by Reactome (as of July 2025):
 - EnsEMBLGene
 - EnsEMBLProtein
 - EnsEMBLTranscript
+- ENZYME
+- ExplorEnz
 - FlyBase
 - GTPLigands
 - GTPTargets
@@ -32,7 +34,6 @@ The following are the resources linked to by Reactome (as of July 2025):
 - HMDBMetabolite
 - HMDBProtein
 - HPA
-- IntEnz
 - KEGG
 - MGI
 - Monarch
