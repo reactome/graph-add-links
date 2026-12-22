@@ -195,6 +195,28 @@ public class GuideToPharmacologyFileRetrieverTest {
     }
 
     @Test
+    public void freshLoginPageIsDownloadedAgain() throws IOException {
+        // Under 2 days old but not the CSV, e.g. a login page saved by the code before this change
+        Files.write(localFile(), LOGIN_PAGE.getBytes(StandardCharsets.UTF_8));
+
+        retriever(VALID_KEY).downloadFileIfNeeded();
+
+        assertEquals(1, downloadRequests.get());
+        assertEquals(LIGANDS_CSV, read(localFile()));
+    }
+
+    @Test
+    public void freshFileCutOffInItsHeaderRowIsDownloadedAgain() throws IOException {
+        String cutOffInHeaderRow = LIGANDS_CSV.substring(0, LIGANDS_CSV.indexOf("\"Chebi ID\""));
+        Files.write(localFile(), cutOffInHeaderRow.getBytes(StandardCharsets.UTF_8));
+
+        retriever(VALID_KEY).downloadFileIfNeeded();
+
+        assertEquals(1, downloadRequests.get());
+        assertEquals(LIGANDS_CSV, read(localFile()));
+    }
+
+    @Test
     public void freshValidFileIsKeptWithoutDownloadingAgain() throws IOException {
         writeStaleFile(); // just written, so fresh
 
