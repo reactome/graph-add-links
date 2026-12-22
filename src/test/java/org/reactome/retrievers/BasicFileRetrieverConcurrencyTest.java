@@ -11,11 +11,14 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,6 +33,7 @@ import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Checks that retrievers of different resources sharing one local file (e.g. ENZYME and ExplorEnz, which both
@@ -122,6 +126,22 @@ public class BasicFileRetrieverConcurrencyTest {
 
         assertThat(downloadFailed, is(equalTo(true)));
         assertThat(getDownloadDirectoryFileNames(), is(empty()));
+    }
+
+    @Test
+    public void downloadedFileHasDefaultPermissions() throws Exception {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+
+        // A file created with no explicit attributes gets the permissions the process umask allows
+        Path referenceFilePath = Files.createFile(this.downloadDirectory.resolve("reference"));
+        Set<PosixFilePermission> defaultPermissions = Files.getPosixFilePermissions(referenceFilePath);
+
+        new BasicFileRetriever(getDownloadable()).downloadFileIfNeeded();
+
+        assertThat(
+            Files.getPosixFilePermissions(this.downloadDirectory.resolve(LOCAL_FILE_NAME)),
+            is(equalTo(defaultPermissions))
+        );
     }
 
     private void runConcurrently(List<BasicFileRetriever> retrievers) throws Exception {

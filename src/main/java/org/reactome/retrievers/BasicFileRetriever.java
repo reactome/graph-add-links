@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.UUID;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -36,13 +37,17 @@ public class BasicFileRetriever extends FileRetriever {
         httpURLConnection.setReadTimeout(twoMinutes());
 
         // Download to a temporary file and move it into place once complete, so the local file is never seen
-        // partially written and a failed download leaves no truncated file behind
-        Path temporaryFilePath = Files.createTempFile(
-            localFilePath.toAbsolutePath().getParent(), localFilePath.getFileName().toString(), ".part"
+        // partially written and a failed download leaves no truncated file behind.
+        // Files.createTempFile is deliberately not used: it creates the file owner-only (0600), which the move
+        // would carry over to the downloaded file. Creating it without explicit attributes applies the process
+        // umask, giving the same permissions a directly written file would have.
+        Path temporaryFilePath = localFilePath.toAbsolutePath().resolveSibling(
+            localFilePath.getFileName() + "." + UUID.randomUUID() + ".part"
         );
         try {
             try (ReadableByteChannel remoteFileByteChannel = Channels.newChannel(httpURLConnection.getInputStream());
-                 FileChannel temporaryFileChannel = FileChannel.open(temporaryFilePath, StandardOpenOption.WRITE)) {
+                 FileChannel temporaryFileChannel = FileChannel.open(
+                     temporaryFilePath, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
 
                 long bytesTransferred = temporaryFileChannel.transferFrom(remoteFileByteChannel, 0, Long.MAX_VALUE);
 
