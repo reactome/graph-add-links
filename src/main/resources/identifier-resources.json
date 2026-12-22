@@ -227,7 +227,7 @@
             "downloads": [
                 {
                     "type": "file",
-                    "baseURL": "https://www.guidetopharmacology.org/DATA/",
+                    "baseURL": "https://www.guidetopharmacology.org/gtopdb-downloads",
                     "fileName": "targets_and_families.csv",
                     "fileNameIsRegex": false,
                     "localName": "gtp-targets.csv"
@@ -248,7 +248,7 @@
             "downloads": [
                 {
                     "type": "file",
-                    "baseURL": "https://www.guidetopharmacology.org/DATA/",
+                    "baseURL": "https://www.guidetopharmacology.org/gtopdb-downloads",
                     "fileName": "ligand_id_mapping.csv",
                     "fileNameIsRegex": false,
                     "localName": "gtp-ligands.csv"
@@ -309,7 +309,7 @@
             "downloads": [
                 {
                     "type": "file",
-                    "baseURL": "https://www.guidetopharmacology.org/DATA/",
+                    "baseURL": "https://www.guidetopharmacology.org/gtopdb-downloads",
                     "fileName": "ligand_id_mapping.csv",
                     "fileNameIsRegex": false,
                     "localName": "gtp-ligands.csv"
