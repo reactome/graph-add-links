@@ -80,10 +80,10 @@ public class COSMICFileRetriever implements Retriever {
      *
      * @param response Body of the scripted download endpoint's reply
      * @return The signed download URL
-     * @throws IllegalStateException if the reply is not JSON with a "url" string; the message leaves out the
-     * reply itself, which could hold a signed URL
+     * @throws IllegalStateException if the reply is not JSON with a "url" string holding an https URL; the
+     * message leaves out the reply and the "url" value, which could hold a signed URL
      */
-    static URL getSignedDownloadURL(String response) throws MalformedURLException {
+    static URL getSignedDownloadURL(String response) {
         String signedURL;
         try {
             signedURL = new JSONObject(response).getString("url");
@@ -91,7 +91,20 @@ public class COSMICFileRetriever implements Retriever {
             throw new IllegalStateException(
                 "The COSMIC scripted download endpoint did not answer with JSON holding a \"url\"");
         }
-        return new URL(signedURL);
+
+        URL url;
+        try {
+            url = new URL(signedURL);
+        } catch (MalformedURLException e) {
+            // MalformedURLException's message holds the value, so it is not passed on
+            throw new IllegalStateException(
+                "The \"url\" from the COSMIC scripted download endpoint is not a valid URL");
+        }
+        if (!"https".equals(url.getProtocol())) {
+            throw new IllegalStateException(
+                "The \"url\" from the COSMIC scripted download endpoint is not an https URL");
+        }
+        return url;
     }
 
     private class COSMICAuthenticationFileRetriever extends AuthenticationBasicFileRetriever {

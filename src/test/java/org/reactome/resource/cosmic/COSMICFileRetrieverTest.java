@@ -3,7 +3,6 @@ package org.reactome.resource.cosmic;
 import org.junit.jupiter.api.Test;
 import org.reactome.DownloadInfo;
 
-import java.net.MalformedURLException;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -54,14 +53,15 @@ public class COSMICFileRetrieverTest {
             fileEntry("grch38/cosmic/v106/Cosmic_Genes_Tsv_v106_GRCh38.tar.md5") +
             fileEntry("grch38/cosmic/v107/Cosmic_Genes_Tsv_v107_GRCh38.tar.gz") +
             fileEntry("archive/grch38/cosmic/v108/Cosmic_Genes_Tsv_v108_GRCh38.tar") +
-            fileEntry("old_grch38/cosmic/v109/Cosmic_Genes_Tsv_v109_GRCh38.tar");
+            fileEntry("old_grch38/cosmic/v109/Cosmic_Genes_Tsv_v109_GRCh38.tar") +
+            fileEntry("grch38/cosmic/v110/Cosmic_Genes_Tsv_v110_GRCh38.tar/README");
 
         assertEquals("grch38/cosmic/v105/Cosmic_Genes_Tsv_v105_GRCh38.tar",
             COSMICFileRetriever.getLatestRemoteFilePath(html, GENES_FILE_PATTERN));
     }
 
     @Test
-    public void signedDownloadURLIsReadFromTheEndpointReply() throws MalformedURLException {
+    public void signedDownloadURLIsReadFromTheEndpointReply() {
         assertEquals("https://example.org/Cosmic_Genes_Tsv_v105_GRCh38.tar?X-Amz-Signature=abc&X-Amz-Expires=3600",
             COSMICFileRetriever.getSignedDownloadURL(
                 "{\"url\": \"https://example.org/Cosmic_Genes_Tsv_v105_GRCh38.tar?X-Amz-Signature=abc&X-Amz-Expires=3600\"}"
@@ -73,6 +73,25 @@ public class COSMICFileRetrieverTest {
         IllegalStateException e = assertThrows(IllegalStateException.class,
             () -> COSMICFileRetriever.getSignedDownloadURL("{\"error\": \"https://example.org/?X-Amz-Signature=abc\"}"));
         assertFalse(e.getMessage().contains("X-Amz-Signature"), "the reply is not echoed: " + e.getMessage());
+    }
+
+    @Test
+    public void invalidURLInTheEndpointReplyIsRefusedWithoutEchoingIt() {
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+            () -> COSMICFileRetriever.getSignedDownloadURL("{\"url\": \"not a url ?X-Amz-Signature=abc\"}"));
+        assertFalse(e.getMessage().contains("X-Amz-Signature"), "the url value is not echoed: " + e.getMessage());
+
+        IllegalStateException relative = assertThrows(IllegalStateException.class,
+            () -> COSMICFileRetriever.getSignedDownloadURL("{\"url\": \"/downloads/x.tar?X-Amz-Signature=abc\"}"));
+        assertFalse(relative.getMessage().contains("X-Amz-Signature"), relative.getMessage());
+    }
+
+    @Test
+    public void nonHttpsURLInTheEndpointReplyIsRefused() {
+        assertThrows(IllegalStateException.class,
+            () -> COSMICFileRetriever.getSignedDownloadURL("{\"url\": \"http://example.org/x.tar\"}"));
+        assertThrows(IllegalStateException.class,
+            () -> COSMICFileRetriever.getSignedDownloadURL("{\"url\": \"file:///etc/passwd\"}"));
     }
 
     @Test
