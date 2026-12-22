@@ -1,4 +1,4 @@
-package org.reactome.resource.intenz;
+package org.reactome.resource.enzymenomenclature;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,7 +12,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-public class IntEnzFileProcessorTest {
+public class EnzymeDatFileProcessorTest {
 
     private Path tempDir;
 
@@ -44,7 +44,7 @@ public class IntEnzFileProcessorTest {
             "//"
         );
 
-        Map<String, Set<String>> result = new IntEnzFileProcessor(file).getSourceToResourceIdentifiers();
+        Map<String, Set<String>> result = new EnzymeDatFileProcessor(file).getSourceToResourceIdentifiers();
 
         assertEquals(set("P07327", "P28469", "Q5RBP7", "P49645", "P06525", "Q9UUN9"), result.keySet());
         assertEquals(set("1.1.1.1", "1.1.1.2"), result.get("P07327"));
@@ -58,7 +58,7 @@ public class IntEnzFileProcessorTest {
         Path file = write();
 
         assertThrows(IllegalStateException.class,
-            () -> new IntEnzFileProcessor(file).getSourceToResourceIdentifiers());
+            () -> new EnzymeDatFileProcessor(file).getSourceToResourceIdentifiers());
     }
 
     @Test
@@ -68,7 +68,7 @@ public class IntEnzFileProcessorTest {
         );
 
         assertThrows(IllegalStateException.class,
-            () -> new IntEnzFileProcessor(file).getSourceToResourceIdentifiers());
+            () -> new EnzymeDatFileProcessor(file).getSourceToResourceIdentifiers());
     }
 
     private Path write(String... lines) throws IOException {

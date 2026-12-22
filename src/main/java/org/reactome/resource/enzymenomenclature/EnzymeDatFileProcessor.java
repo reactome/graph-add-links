@@ -1,4 +1,4 @@
-package org.reactome.resource.intenz;
+package org.reactome.resource.enzymenomenclature;
 
 import org.reactome.fileprocessors.FileProcessor;
 
@@ -8,14 +8,17 @@ import java.nio.file.Path;
 import java.util.*;
 
 /**
+ * Parses the ExPASy ENZYME data file (enzyme.dat) into a mapping of UniProt accessions to EC numbers.
+ * Shared by the resources whose identifiers are EC numbers (e.g. ENZYME and ExplorEnz).
+ *
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  *         Created 11/20/2023
  */
-public class IntEnzFileProcessor implements FileProcessor {
+public class EnzymeDatFileProcessor implements FileProcessor {
     private Path filePath;
     private Map<String, Set<String>> uniProtToResourceIdentifiers;
 
-    public IntEnzFileProcessor(Path filePath) throws IOException {
+    public EnzymeDatFileProcessor(Path filePath) throws IOException {
         this.filePath = filePath;
     }
 
