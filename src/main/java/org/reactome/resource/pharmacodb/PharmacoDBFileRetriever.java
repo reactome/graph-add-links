@@ -3,6 +3,7 @@ package org.reactome.resource.pharmacodb;
 
 import org.reactome.DownloadInfo;
 import org.reactome.retrievers.BasicFileRetriever;
+import org.reactome.retrievers.GuideToPharmacologyFileRetriever;
 import org.reactome.retrievers.Retriever;
 
 import java.io.IOException;
@@ -23,7 +24,11 @@ public class PharmacoDBFileRetriever implements Retriever {
 
         this.basicFileRetrievers = new ArrayList<>();
         for (DownloadInfo.Downloadable downloadable : getDownloadInfo().getDownloadables()) {
-            this.basicFileRetrievers.add(new BasicFileRetriever(downloadable));
+            if (GuideToPharmacologyFileRetriever.isGuideToPharmacologyDownload(downloadable)) {
+                this.basicFileRetrievers.add(new GuideToPharmacologyFileRetriever(downloadable));
+            } else {
+                this.basicFileRetrievers.add(new BasicFileRetriever(downloadable));
+            }
         }
     }
 
