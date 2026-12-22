@@ -25,8 +25,31 @@ import java.util.Map;
 public class EnsEMBLBioMartUtils {
 
     public static List<String> queryBioMart(String bioMartSpeciesName, String searchTerm) throws IOException {
+        return queryBioMart(
+            getBaseBioMartURL(), bioMartSpeciesName, searchTerm, CONNECT_TIMEOUT_MILLISECONDS, READ_TIMEOUT_MILLISECONDS
+        );
+    }
+
+    /**
+     * Queries the BioMart service at baseBioMartURL and returns the result rows, refusing a Query ERROR or an
+     * incomplete response (see getCompletedQueryResults). Tests call it with a local server's URL.
+     *
+     * @param baseBioMartURL BioMart martservice URL, ending in "?"
+     * @param bioMartSpeciesName EnsEMBL BioMart species name (dataset name without the "_gene_ensembl" suffix)
+     * @param searchTerm BioMart attribute to retrieve with the gene, transcript and peptide identifiers
+     * @param connectTimeoutMilliseconds Time allowed to open each connection
+     * @param readTimeoutMilliseconds Time allowed to wait for data
+     * @return Result rows, without the completion stamp
+     * @throws IOException if the query fails, reports an error or is not complete
+     */
+    static List<String> queryBioMart(String baseBioMartURL, String bioMartSpeciesName, String searchTerm,
+                                     int connectTimeoutMilliseconds, int readTimeoutMilliseconds)
+        throws IOException {
+
         String bioMartQuery = URLEncoder.encode(getBioMartQuery(bioMartSpeciesName, searchTerm), "UTF-8");
-        List<String> response = getContentFromURL(new URL(getBaseBioMartQueryURL() + bioMartQuery));
+        List<String> response = getContentFromURL(
+            new URL(baseBioMartURL + "query=" + bioMartQuery), connectTimeoutMilliseconds, readTimeoutMilliseconds
+        );
         return getCompletedQueryResults(response, bioMartSpeciesName + "_gene_ensembl/" + searchTerm);
     }
 
@@ -212,10 +235,6 @@ public class EnsEMBLBioMartUtils {
         final int identifierColumnIndex = 3;
         List<String> lineColumns = Arrays.asList(line.split("\t"));
         return lineColumns.size() > identifierColumnIndex && !lineColumns.get(identifierColumnIndex).isEmpty();
-    }
-
-    private static String getBaseBioMartQueryURL() {
-        return getBaseBioMartURL() + "query=";
     }
 
     private static String getBioMartQuery(String bioMartSpeciesName, String searchTerm) {

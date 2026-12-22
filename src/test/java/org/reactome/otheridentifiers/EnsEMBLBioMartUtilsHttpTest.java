@@ -14,6 +14,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
@@ -21,6 +22,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -36,6 +38,8 @@ public class EnsEMBLBioMartUtilsHttpTest {
     private HttpServer server;
     private ExecutorService executor;
     private CountDownLatch releaseStalledResponses;
+    private final AtomicReference<String> bioMartResponseBody = new AtomicReference<>();
+    private final AtomicReference<String> receivedBioMartQuery = new AtomicReference<>();
 
     @BeforeEach
     public void startServer() throws IOException {
@@ -70,6 +74,13 @@ public class EnsEMBLBioMartUtilsHttpTest {
                 awaitRelease();
                 body.write("second line\n".getBytes(StandardCharsets.UTF_8));
             }
+        });
+
+        // Stands in for BioMart's martservice: records the query and answers with bioMartResponseBody
+        server.createContext("/martservice", exchange -> {
+            String rawQuery = exchange.getRequestURI().getRawQuery();
+            receivedBioMartQuery.set(URLDecoder.decode(rawQuery.substring("query=".length()), "UTF-8"));
+            respond(exchange, 200, bioMartResponseBody.get());
         });
 
         server.start();
@@ -154,6 +165,54 @@ public class EnsEMBLBioMartUtilsHttpTest {
         assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () ->
             assertThrows(SocketTimeoutException.class,
                 () -> getWithReadTimeout("/stall-mid-body", SHORT_READ_TIMEOUT_MILLISECONDS))
+        );
+    }
+
+    @Test
+    public void queryBioMartReturnsRowsOfCompletedResponse() throws IOException {
+        bioMartResponseBody.set(
+            "ENSG00000139618\tENST00000380152\tENSP00000369497\tP51587\n" +
+            "[success]\n"
+        );
+
+        assertEquals(
+            Arrays.asList("ENSG00000139618\tENST00000380152\tENSP00000369497\tP51587"),
+            queryBioMart("hsapiens", "uniprotswissprot")
+        );
+        String query = receivedBioMartQuery.get();
+        assertTrue(query.contains("completionStamp=\"1\""), query);
+        assertTrue(query.contains("<Dataset name=\"hsapiens_gene_ensembl\""), query);
+        assertTrue(query.contains("<Attribute name=\"uniprotswissprot\" />"), query);
+    }
+
+    @Test
+    public void queryBioMartRefusesQueryError() {
+        // As BioMart answers an unknown dataset, with HTTP 200
+        bioMartResponseBody.set(
+            "Query ERROR: caught BioMart::Exception::Usage: WITHIN Virtual Schema : default, " +
+            "Dataset nosuchspecies_gene_ensembl NOT FOUND\n"
+        );
+
+        IOException e = assertThrows(IOException.class, () -> queryBioMart("nosuchspecies", "uniprotswissprot"));
+        assertTrue(e.getMessage().contains("NOT FOUND"), e.getMessage());
+    }
+
+    @Test
+    public void queryBioMartRefusesResponseWithoutCompletionStamp() {
+        // A download cut off part way through: rows, but no final [success]
+        bioMartResponseBody.set(
+            "ENSG00000139618\tENST00000380152\tENSP00000369497\tP51587\n" +
+            "ENSG00000141510\tENST00000269305\tENSP00000269305\tP04637\n"
+        );
+
+        IOException e = assertThrows(IOException.class, () -> queryBioMart("hsapiens", "uniprotswissprot"));
+        assertTrue(e.getMessage().contains("incomplete"), e.getMessage());
+    }
+
+    private List<String> queryBioMart(String bioMartSpeciesName, String searchTerm) throws IOException {
+        return EnsEMBLBioMartUtils.queryBioMart(
+            "http://" + hostAndPort() + "/martservice?", bioMartSpeciesName, searchTerm,
+            CONNECT_TIMEOUT_MILLISECONDS, READ_TIMEOUT_MILLISECONDS
         );
     }
 
