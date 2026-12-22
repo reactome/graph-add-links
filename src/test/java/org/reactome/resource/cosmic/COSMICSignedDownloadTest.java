@@ -1,0 +1,157 @@
+package org.reactome.resource.cosmic;
+
+import com.sun.net.httpserver.HttpServer;
+import org.json.JSONObject;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.reactome.DownloadInfo;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * The download from the signed URL, against a local server: a failure's message must not hold the signed URL,
+ * which Main would log.
+ */
+public class COSMICSignedDownloadTest {
+    private static final String LOCAL_FILE_NAME = "Cosmic_Genes_Tsv_GRCh38.tar";
+    private static final String SIGNATURE = "X-Amz-Signature=0123456789abcdef";
+    private static final byte[] FILE_CONTENT = "the COSMIC archive".getBytes(StandardCharsets.UTF_8);
+
+    private HttpServer server;
+    private Path downloadDirectory;
+
+    @BeforeEach
+    public void startServer() throws IOException {
+        this.downloadDirectory = Files.createTempDirectory("cosmic-signed-download-test");
+
+        this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        this.server.createContext("/forbidden", exchange -> {
+            exchange.sendResponseHeaders(403, -1);
+            exchange.close();
+        });
+        this.server.createContext("/missing", exchange -> {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        this.server.createContext("/truncated", exchange -> {
+            // Promise more bytes than are sent, then drop the connection part way through the body
+            exchange.sendResponseHeaders(200, FILE_CONTENT.length * 10L);
+            exchange.getResponseBody().write(FILE_CONTENT);
+            exchange.getResponseBody().flush();
+            exchange.close();
+        });
+        this.server.createContext("/file", exchange -> {
+            exchange.sendResponseHeaders(200, FILE_CONTENT.length);
+            try (OutputStream responseBody = exchange.getResponseBody()) {
+                responseBody.write(FILE_CONTENT);
+            }
+        });
+        this.server.start();
+    }
+
+    @AfterEach
+    public void stopServer() throws IOException {
+        this.server.stop(0);
+        try (Stream<Path> paths = Files.walk(this.downloadDirectory)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).collect(Collectors.toList())) {
+                Files.deleteIfExists(path);
+            }
+        }
+    }
+
+    @Test
+    public void forbiddenSignedURLFailsWithoutTheURL() {
+        IOException e = assertThrows(IOException.class, () -> retriever().downloadFromSignedURL(signedURL("forbidden")));
+
+        assertHoldsNoSignedURL(e);
+        assertTrue(e.getMessage().contains("403"), e.getMessage());
+        assertFalse(Files.exists(localFile()));
+        assertEquals(0, downloadDirectoryFileNames().size(), "no partial file is left: " + downloadDirectoryFileNames());
+    }
+
+    @Test
+    public void missingSignedURLFailsWithoutTheURL() {
+        // The JDK throws FileNotFoundException for a 404, with the URL as its whole message
+        IOException e = assertThrows(IOException.class, () -> retriever().downloadFromSignedURL(signedURL("missing")));
+
+        assertHoldsNoSignedURL(e);
+        assertTrue(e.getMessage().contains("404"), e.getMessage());
+    }
+
+    @Test
+    public void truncatedDownloadFailsWithoutTheURL() {
+        IOException e = assertThrows(IOException.class, () -> retriever().downloadFromSignedURL(signedURL("truncated")));
+
+        assertHoldsNoSignedURL(e);
+        assertFalse(Files.exists(localFile()));
+    }
+
+    @Test
+    public void failedDownloadLeavesThePreviousFileUnchanged() throws IOException {
+        Files.write(localFile(), "previous download".getBytes(StandardCharsets.UTF_8));
+
+        assertThrows(IOException.class, () -> retriever().downloadFromSignedURL(signedURL("forbidden")));
+
+        assertEquals("previous download", new String(Files.readAllBytes(localFile()), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void signedURLIsDownloadedToTheLocalFile() throws IOException {
+        retriever().downloadFromSignedURL(signedURL("file"));
+
+        assertArrayEquals(FILE_CONTENT, Files.readAllBytes(localFile()));
+    }
+
+    private void assertHoldsNoSignedURL(IOException e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            assertFalse(String.valueOf(t.getMessage()).contains(SIGNATURE), "message holds the signed URL: " + t);
+            assertFalse(String.valueOf(t.getMessage()).contains("127.0.0.1"), "message holds the signed URL: " + t);
+        }
+        assertNull(e.getCause(), "the original exception, whose message holds the URL, is not kept as the cause");
+    }
+
+    private URL signedURL(String path) throws IOException {
+        return new URL("http://127.0.0.1:" + this.server.getAddress().getPort() + "/" + path +
+            "?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=3600&" + SIGNATURE);
+    }
+
+    private COSMICFileRetriever.COSMICAuthenticationFileRetriever retriever() {
+        JSONObject downloadJSON = new JSONObject()
+            .put("type", "file")
+            .put("localName", LOCAL_FILE_NAME);
+
+        // Point the local file at the temporary directory instead of the configured download directory
+        DownloadInfo.Downloadable downloadable = new DownloadInfo("COSMIC").new Downloadable(downloadJSON) {
+            @Override
+            public Path getLocalFilePath() {
+                return downloadDirectory.resolve(getLocalFileName());
+            }
+        };
+        return new COSMICFileRetriever.COSMICAuthenticationFileRetriever(downloadable);
+    }
+
+    private Path localFile() {
+        return this.downloadDirectory.resolve(LOCAL_FILE_NAME);
+    }
+
+    private List<String> downloadDirectoryFileNames() {
+        try (Stream<Path> paths = Files.list(this.downloadDirectory)) {
+            return paths.map(path -> path.getFileName().toString()).collect(Collectors.toList());
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+}

@@ -107,21 +107,51 @@ public class COSMICFileRetriever implements Retriever {
         return url;
     }
 
-    private class COSMICAuthenticationFileRetriever extends AuthenticationBasicFileRetriever {
+    static class COSMICAuthenticationFileRetriever extends AuthenticationBasicFileRetriever {
 
-        public COSMICAuthenticationFileRetriever(DownloadInfo.Downloadable downloadable) {
+        COSMICAuthenticationFileRetriever(DownloadInfo.Downloadable downloadable) {
             super(downloadable);
         }
 
         @Override
         public void downloadFile() throws IOException {
-            HttpURLConnection httpURLConnection = getHttpURLConnection(getURLForQuery());
+            downloadFromSignedURL(getURLForQuery());
+        }
 
+        /**
+         * Downloads the COSMIC file from the signed URL the scripted download endpoint gave.
+         *
+         * @param signedURL Time-limited URL whose query string grants access to the file
+         * @throws IOException if the download fails. Its message gives only the HTTP status and the type of the
+         * original exception, which has no place in it: the JDK's messages for an error status, and
+         * transferResponseBody's for a truncated body, include the signed URL, and Main logs the message
+         */
+        void downloadFromSignedURL(URL signedURL) throws IOException {
+            HttpURLConnection httpURLConnection = getHttpURLConnection(signedURL);
             try {
-                writeLocalFile(outputStream -> transferResponseBody(httpURLConnection, outputStream));
+                writeLocalFile(outputStream -> {
+                    try {
+                        transferResponseBody(httpURLConnection, outputStream);
+                    } catch (IOException e) {
+                        throw signedDownloadFailure(httpURLConnection, e);
+                    }
+                });
             } finally {
                 httpURLConnection.disconnect();
             }
+        }
+
+        private IOException signedDownloadFailure(HttpURLConnection httpURLConnection, IOException e) {
+            String status;
+            try {
+                // The status of a response already received; a connection that never got one throws again
+                status = "HTTP status " + httpURLConnection.getResponseCode();
+            } catch (IOException noResponse) {
+                status = "no HTTP response";
+            }
+            // The original exception is not kept as the cause: its message holds the signed URL
+            return new IOException("Downloading the COSMIC file from its signed URL failed (" + status + ", " +
+                e.getClass().getSimpleName() + "); the signed URL is left out of this message");
         }
 
         /**
