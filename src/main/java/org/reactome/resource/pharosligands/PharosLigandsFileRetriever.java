@@ -9,7 +9,6 @@ import org.reactome.retrievers.Retriever;
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -49,9 +48,15 @@ public class PharosLigandsFileRetriever implements Retriever {
 
         @Override
         public void downloadFile() throws IOException {
-            OutputStreamWriter localFileOutputStreamWriter =
-                new OutputStreamWriter(Files.newOutputStream(getDownloadable().getLocalFilePath().toFile().toPath()));
+            writeLocalFile(outputStream -> {
+                // Closed (and so flushed) before the file is moved into place
+                try (OutputStreamWriter localFileOutputStreamWriter = new OutputStreamWriter(outputStream)) {
+                    writeLigandsData(localFileOutputStreamWriter);
+                }
+            });
+        }
 
+        private void writeLigandsData(OutputStreamWriter localFileOutputStreamWriter) throws IOException {
             int requestNumber = 0;
             while (true) {
                 URL url = getDownloadable().getBaseRemoteURL();

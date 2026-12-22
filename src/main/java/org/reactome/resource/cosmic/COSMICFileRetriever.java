@@ -6,14 +6,10 @@ import org.reactome.retrievers.Retriever;
 import org.reactome.utils.ConfigParser;
 
 import java.io.BufferedReader;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.channels.Channels;
-import java.nio.channels.ReadableByteChannel;
-import java.nio.file.Files;
 import java.util.stream.Collectors;
 
 /**
@@ -49,16 +45,13 @@ public class COSMICFileRetriever implements Retriever {
 
         @Override
         public void downloadFile() throws IOException {
-            Files.createDirectories(ConfigParser.getDownloadDirectoryPath());
-
             HttpURLConnection httpURLConnection = getHttpURLConnection(getURLForQuery());
 
-            ReadableByteChannel remoteFileByteChannel = Channels.newChannel(httpURLConnection.getInputStream());
-            FileOutputStream localFileOutputStream = new FileOutputStream(getDownloadable().getLocalFilePath().toFile());
-
-            localFileOutputStream.getChannel().transferFrom(remoteFileByteChannel, 0, Long.MAX_VALUE);
-
-            httpURLConnection.disconnect();
+            try {
+                writeLocalFile(outputStream -> transferResponseBody(httpURLConnection, outputStream));
+            } finally {
+                httpURLConnection.disconnect();
+            }
         }
 
         private URL getURLForQuery() throws IOException {
