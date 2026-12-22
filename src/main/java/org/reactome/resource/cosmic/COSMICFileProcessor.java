@@ -22,7 +22,8 @@ import java.util.zip.GZIPInputStream;
  *         Created 1/1/2024
  */
 public class COSMICFileProcessor implements FileProcessor {
-    // Column header of the gene symbol in the COSMIC Genes file (Cosmic_Genes_vNN_GRCh38.tsv.gz)
+    // Found by name in the header of the COSMIC Genes file (Cosmic_Genes_vNN_GRCh38.tsv.gz), as HGNC's
+    // columns are: a fixed position would silently read the wrong column if COSMIC reorders them.
     static final String GENE_SYMBOL_COLUMN = "GENE_SYMBOL";
 
     private Path filePath;
@@ -35,22 +36,46 @@ public class COSMICFileProcessor implements FileProcessor {
     @Override
     public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
         if (this.uniProtIdentifierToCosmicGeneName == null || this.uniProtIdentifierToCosmicGeneName.isEmpty()) {
-            Map<String, List<ReferenceGeneProduct>> uniProtIdentifierToReferenceGeneProducts =
-                ReferenceGeneProduct.fetchHumanReferenceGeneProducts();
             Set<String> cosmicGeneNames = getCosmicGeneNames();
 
-            this.uniProtIdentifierToCosmicGeneName = uniProtIdentifierToReferenceGeneProducts.entrySet().stream()
-                .filter(entry -> entry.getValue().stream().flatMap(rgp -> rgp.getGeneNames().stream()).anyMatch(cosmicGeneNames::contains))
-                .collect(Collectors.toMap(
-                    Map.Entry::getKey,
-                    entry -> getMatchingGeneNames(
-                        cosmicGeneNames,
-                        entry.getValue().stream().flatMap(rgp -> rgp.getGeneNames().stream()).collect(Collectors.toList())
-                    )
-                ));
+            Map<String, List<String>> uniProtIdentifierToGeneNames = new HashMap<>();
+            ReferenceGeneProduct.fetchHumanReferenceGeneProducts().forEach((uniProtIdentifier, rgps) ->
+                uniProtIdentifierToGeneNames.put(uniProtIdentifier,
+                    rgps.stream().flatMap(rgp -> rgp.getGeneNames().stream()).collect(Collectors.toList()))
+            );
+
+            this.uniProtIdentifierToCosmicGeneName =
+                mapUniProtIdentifiersToCosmicGeneNames(uniProtIdentifierToGeneNames, cosmicGeneNames);
         }
 
         return this.uniProtIdentifierToCosmicGeneName;
+    }
+
+    /**
+     * Maps each UniProt accession to those of its gene names that COSMIC has.
+     *
+     * @param uniProtIdentifierToGeneNames Gene names of the human ReferenceGeneProducts, by UniProt accession
+     * @param cosmicGeneNames Gene symbols in the COSMIC Genes file
+     * @return Matching COSMIC gene names by UniProt accession, for the accessions with at least one
+     * @throws IllegalStateException if no UniProt accession matches a COSMIC gene: that means a broken file
+     * or no human ReferenceGeneProducts, not a release without COSMIC links
+     */
+    Map<String, Set<String>> mapUniProtIdentifiersToCosmicGeneNames(
+        Map<String, List<String>> uniProtIdentifierToGeneNames, Set<String> cosmicGeneNames) {
+
+        Map<String, Set<String>> uniProtIdentifierToCosmicGeneNames = new HashMap<>();
+        uniProtIdentifierToGeneNames.forEach((uniProtIdentifier, geneNames) -> {
+            Set<String> matchingGeneNames = getMatchingGeneNames(cosmicGeneNames, geneNames);
+            if (!matchingGeneNames.isEmpty()) {
+                uniProtIdentifierToCosmicGeneNames.put(uniProtIdentifier, matchingGeneNames);
+            }
+        });
+
+        if (uniProtIdentifierToCosmicGeneNames.isEmpty()) {
+            throw new IllegalStateException("No UniProt accession of the " + uniProtIdentifierToGeneNames.size() +
+                " human ReferenceGeneProduct accessions maps to a COSMIC gene in " + getFilePath());
+        }
+        return uniProtIdentifierToCosmicGeneNames;
     }
 
     /**
@@ -72,21 +97,29 @@ public class COSMICFileProcessor implements FileProcessor {
     }
 
     private Set<String> readGeneSymbols(BufferedReader reader) throws IOException {
-        String header = reader.readLine();
-        if (header == null) {
-            throw new IllegalStateException("COSMIC genes file in " + getFilePath() + " is empty");
+        String headerLine = reader.readLine();
+        if (headerLine == null) {
+            throw new IllegalStateException("The COSMIC genes file in " + getFilePath() + " is empty");
         }
-        int geneSymbolIndex = Arrays.asList(header.split("\t")).indexOf(GENE_SYMBOL_COLUMN);
+        List<String> header = Arrays.asList(headerLine.split("\t"));
+        int geneSymbolIndex = header.indexOf(GENE_SYMBOL_COLUMN);
         if (geneSymbolIndex < 0) {
-            throw new IllegalStateException(
-                "Column " + GENE_SYMBOL_COLUMN + " not found in COSMIC genes file header: " + header);
+            throw new IllegalStateException("The COSMIC genes file in " + getFilePath() + " has no '" +
+                GENE_SYMBOL_COLUMN + "' column; its header is " + header);
         }
 
-        return reader.lines()
+        Set<String> geneSymbols = reader.lines()
             .map(line -> line.split("\t"))
-            .filter(lineColumns -> lineColumns.length > geneSymbolIndex && !lineColumns[geneSymbolIndex].isEmpty())
-            .map(lineColumns -> lineColumns[geneSymbolIndex])
+            .filter(lineColumns -> lineColumns.length > geneSymbolIndex)
+            .map(lineColumns -> lineColumns[geneSymbolIndex].trim())
+            .filter(geneSymbol -> !geneSymbol.isEmpty())
             .collect(Collectors.toSet());
+
+        if (geneSymbols.isEmpty()) {
+            throw new IllegalStateException("The COSMIC genes file in " + getFilePath() + " has no gene symbols in its '" +
+                GENE_SYMBOL_COLUMN + "' column");
+        }
+        return geneSymbols;
     }
 
     private Set<String> getMatchingGeneNames(Set<String> cosmicGeneNames, List<String> rgpGeneNames) {
