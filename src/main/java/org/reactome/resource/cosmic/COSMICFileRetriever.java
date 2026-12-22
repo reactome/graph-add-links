@@ -10,8 +10,10 @@ import org.reactome.retrievers.Retriever;
 import org.reactome.utils.ConfigParser;
 
 import java.io.BufferedReader;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -122,17 +124,21 @@ public class COSMICFileRetriever implements Retriever {
          * Downloads the COSMIC file from the signed URL the scripted download endpoint gave.
          *
          * @param signedURL Time-limited URL whose query string grants access to the file
-         * @throws IOException if the download fails. Its message gives only the HTTP status and the type of the
-         * original exception, which has no place in it: the JDK's messages for an error status, and
-         * transferResponseBody's for a truncated body, include the signed URL, and Main logs the message
+         * @throws IOException if the download fails. When the request or response fails, the message gives only
+         * the HTTP status and the type of the original exception, which is not kept: the JDK's messages for an
+         * error status, and transferResponseBody's for a truncated body, include the signed URL, and Main logs
+         * the message. Errors writing the local file are thrown unchanged; they name local paths, not the URL.
          */
         void downloadFromSignedURL(URL signedURL) throws IOException {
             HttpURLConnection httpURLConnection = getHttpURLConnection(signedURL);
             try {
                 writeLocalFile(outputStream -> {
+                    LocalFileOutputStream localFileOutputStream = new LocalFileOutputStream(outputStream);
                     try {
-                        transferResponseBody(httpURLConnection, outputStream);
-                    } catch (IOException e) {
+                        transferResponseBody(httpURLConnection, localFileOutputStream);
+                    } catch (LocalFileWriteException e) {
+                        throw e.getLocalFileError();
+                    } catch (IOException | RuntimeException e) {
                         throw signedDownloadFailure(httpURLConnection, e);
                     }
                 });
@@ -141,11 +147,12 @@ public class COSMICFileRetriever implements Retriever {
             }
         }
 
-        private IOException signedDownloadFailure(HttpURLConnection httpURLConnection, IOException e) {
+        private IOException signedDownloadFailure(HttpURLConnection httpURLConnection, Exception e) {
             String status;
             try {
                 // The status of a response already received; a connection that never got one throws again
-                status = "HTTP status " + httpURLConnection.getResponseCode();
+                int responseCode = httpURLConnection.getResponseCode();
+                status = responseCode < 0 ? "no valid HTTP response" : "HTTP status " + responseCode;
             } catch (IOException noResponse) {
                 status = "no HTTP response";
             }
@@ -186,6 +193,55 @@ public class COSMICFileRetriever implements Retriever {
                 return getSignedDownloadURL(bufferedReader.lines().collect(Collectors.joining()));
             } finally {
                 httpURLConnection.disconnect();
+            }
+        }
+
+        /**
+         * Marks errors writing the local file, so they are told apart from errors reading the response.
+         */
+        private static class LocalFileOutputStream extends FilterOutputStream {
+            LocalFileOutputStream(OutputStream outputStream) {
+                super(outputStream);
+            }
+
+            @Override
+            public void write(int b) throws IOException {
+                try {
+                    out.write(b);
+                } catch (IOException e) {
+                    throw new LocalFileWriteException(e);
+                }
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) throws IOException {
+                try {
+                    out.write(b, off, len);
+                } catch (IOException e) {
+                    throw new LocalFileWriteException(e);
+                }
+            }
+
+            @Override
+            public void flush() throws IOException {
+                try {
+                    out.flush();
+                } catch (IOException e) {
+                    throw new LocalFileWriteException(e);
+                }
+            }
+        }
+
+        private static class LocalFileWriteException extends IOException {
+            private final IOException localFileError;
+
+            LocalFileWriteException(IOException localFileError) {
+                super(localFileError.getMessage());
+                this.localFileError = localFileError;
+            }
+
+            IOException getLocalFileError() {
+                return this.localFileError;
             }
         }
 

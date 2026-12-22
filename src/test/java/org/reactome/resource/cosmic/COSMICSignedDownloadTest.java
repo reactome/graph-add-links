@@ -9,7 +9,10 @@ import org.reactome.DownloadInfo;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -109,6 +112,51 @@ public class COSMICSignedDownloadTest {
     }
 
     @Test
+    public void localFileWriteErrorIsThrownUnchanged() {
+        IOException diskFull = new IOException("No space left on device");
+        COSMICFileRetriever.COSMICAuthenticationFileRetriever retriever =
+            new COSMICFileRetriever.COSMICAuthenticationFileRetriever(downloadable()) {
+                @Override
+                protected void writeLocalFile(LocalFileWriter localFileWriter) throws IOException {
+                    // Every write to the local file fails, as on a full disk
+                    localFileWriter.write(new OutputStream() {
+                        @Override
+                        public void write(int b) throws IOException {
+                            throw diskFull;
+                        }
+                    });
+                }
+            };
+
+        IOException e = assertThrows(IOException.class, () -> retriever.downloadFromSignedURL(signedURL("file")));
+
+        assertSame(diskFull, e, "a local disk error is not reported as a failed download: " + e);
+    }
+
+    @Test
+    public void garbledStatusLineFailsWithoutTheURL() throws Exception {
+        try (ServerSocket rawServer = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Thread answer = new Thread(() -> {
+                try (Socket socket = rawServer.accept()) {
+                    socket.getInputStream().read(new byte[8192]);
+                    socket.getOutputStream().write("HTTP/1.1 abc\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                    socket.getOutputStream().flush();
+                } catch (IOException ignored) {
+                    // The test fails on the client side if the server does not answer
+                }
+            });
+            answer.start();
+
+            URL garbled = new URL("http://127.0.0.1:" + rawServer.getLocalPort() + "/file?" + SIGNATURE);
+            IOException e = assertThrows(IOException.class, () -> retriever().downloadFromSignedURL(garbled));
+            answer.join(5000);
+
+            assertHoldsNoSignedURL(e);
+            assertTrue(e.getMessage().contains("no valid HTTP response"), e.getMessage());
+        }
+    }
+
+    @Test
     public void signedURLIsDownloadedToTheLocalFile() throws IOException {
         retriever().downloadFromSignedURL(signedURL("file"));
 
@@ -129,18 +177,21 @@ public class COSMICSignedDownloadTest {
     }
 
     private COSMICFileRetriever.COSMICAuthenticationFileRetriever retriever() {
+        return new COSMICFileRetriever.COSMICAuthenticationFileRetriever(downloadable());
+    }
+
+    private DownloadInfo.Downloadable downloadable() {
         JSONObject downloadJSON = new JSONObject()
             .put("type", "file")
             .put("localName", LOCAL_FILE_NAME);
 
         // Point the local file at the temporary directory instead of the configured download directory
-        DownloadInfo.Downloadable downloadable = new DownloadInfo("COSMIC").new Downloadable(downloadJSON) {
+        return new DownloadInfo("COSMIC").new Downloadable(downloadJSON) {
             @Override
             public Path getLocalFilePath() {
                 return downloadDirectory.resolve(getLocalFileName());
             }
         };
-        return new COSMICFileRetriever.COSMICAuthenticationFileRetriever(downloadable);
     }
 
     private Path localFile() {
