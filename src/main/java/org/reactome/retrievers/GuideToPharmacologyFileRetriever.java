@@ -16,12 +16,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
  * Retrieves files from the Guide to Pharmacology downloads endpoint
@@ -41,6 +45,10 @@ public class GuideToPharmacologyFileRetriever extends BasicFileRetriever {
     static final String API_KEY_HEADER = "GTP-API-Key";
     private static final String GTP_HOST = "www.guidetopharmacology.org";
     private static final String VERSION_LINE_MARKER = "GtoPdb Version";
+    private static final int MAXIMUM_FILE_AGE_IN_DAYS = 2;
+
+    // GTPLigands and PharmacoDB both download to gtp-ligands.csv, in parallel: one lock per local file
+    private static final ConcurrentMap<Path, Object> LOCAL_FILE_LOCKS = new ConcurrentHashMap<>();
 
     private static final Map<String, List<String>> REQUIRED_COLUMNS_BY_FILE_NAME;
     static {
@@ -59,16 +67,41 @@ public class GuideToPharmacologyFileRetriever extends BasicFileRetriever {
             GTP_HOST.equalsIgnoreCase(downloadable.getBaseRemoteURL().getHost());
     }
 
+    /**
+     * Checks and downloads under a lock for the local file, so a retriever that finds the file just downloaded by
+     * another (fresh and valid) leaves it alone, rather than deleting it and possibly failing its own download.
+     */
+    @Override
+    public void downloadFileIfNeeded() throws IOException {
+        Path lockKey = getLocalFilePath().toAbsolutePath().normalize();
+        synchronized (LOCAL_FILE_LOCKS.computeIfAbsent(lockKey, key -> new Object())) {
+            if (shouldDownloadFile()) {
+                downloadFile();
+            }
+        }
+    }
+
     @Override
     protected boolean shouldDownloadFile() {
-        return super.shouldDownloadFile() || !isExpectedCSVFile(getLocalFilePath());
+        Path localFilePath = getLocalFilePath();
+        return !isExpectedCSVFile(localFilePath) || isOlderThanMaximumAge(localFilePath);
+    }
+
+    private boolean isOlderThanMaximumAge(Path filePath) {
+        try {
+            Instant lastModifiedTime = Files.getLastModifiedTime(filePath).toInstant();
+            return Duration.between(lastModifiedTime, Instant.now()).toDays() > MAXIMUM_FILE_AGE_IN_DAYS;
+        } catch (IOException e) {
+            return true;
+        }
     }
 
     @Override
     public void downloadFile() throws IOException {
         Path localFilePath = getLocalFilePath();
         Files.createDirectories(localFilePath.toAbsolutePath().getParent());
-        // Remove the previous download first: if this download fails, nothing stale is left to be inserted
+        // Only reached for a missing, invalid or stale file: remove it first, so if this download fails,
+        // nothing stale is left to be inserted
         Files.deleteIfExists(localFilePath);
 
         String apiKey = getApiKey();

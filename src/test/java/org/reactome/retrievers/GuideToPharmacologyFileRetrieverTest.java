@@ -15,13 +15,18 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -43,6 +48,7 @@ public class GuideToPharmacologyFileRetrieverTest {
     private volatile String responseContentType;
     private volatile String receivedApiKey;
     private volatile CountDownLatch bothRequestsArrived;
+    private final AtomicInteger downloadRequests = new AtomicInteger();
 
     @BeforeEach
     public void startServer() throws IOException {
@@ -52,6 +58,7 @@ public class GuideToPharmacologyFileRetrieverTest {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         // Behaves like gtopdb-downloads: a wrong or missing key is redirected to the login page
         server.createContext("/gtopdb-downloads", exchange -> {
+            downloadRequests.incrementAndGet();
             receivedApiKey = exchange.getRequestHeaders().getFirst(GuideToPharmacologyFileRetriever.API_KEY_HEADER);
             if (!VALID_KEY.equals(receivedApiKey)) {
                 exchange.getResponseHeaders().add("Location", "/login.jsp");
@@ -184,6 +191,81 @@ public class GuideToPharmacologyFileRetrieverTest {
 
         assertEquals(LIGANDS_CSV, read(localFile()));
         assertNoPartialFiles();
+    }
+
+    @Test
+    public void freshValidFileIsKeptWithoutDownloadingAgain() throws IOException {
+        writeStaleFile(); // just written, so fresh
+
+        // Would fail if it downloaded: the fresh file must be neither deleted nor replaced
+        retriever("wrong-key").downloadFileIfNeeded();
+
+        assertEquals(0, downloadRequests.get());
+        assertEquals(LIGANDS_CSV, read(localFile()));
+    }
+
+    @Test
+    public void fileOlderThanTwoDaysIsDownloadedAgain() throws IOException {
+        writeStaleFile();
+        Files.setLastModifiedTime(localFile(), FileTime.from(Instant.now().minus(Duration.ofDays(3))));
+
+        assertThrows(IOException.class, () -> retriever("wrong-key").downloadFileIfNeeded());
+
+        assertEquals(1, downloadRequests.get());
+        assertFalse(Files.exists(localFile()), "last release's file must not be left for insertion");
+    }
+
+    @Test
+    public void failingSimultaneousDownloadDoesNotRemoveTheOtherOnesFile() throws Exception {
+        // GTPLigands succeeds while PharmacoDB, downloading the same file at the same time, would fail
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            GuideToPharmacologyFileRetriever succeeding = retriever(VALID_KEY);
+            GuideToPharmacologyFileRetriever failing = retriever("wrong-key");
+            Future<?> successfulDownload = executor.submit(() -> {
+                succeeding.downloadFileIfNeeded();
+                return null;
+            });
+            Future<?> failingDownload = executor.submit(() -> {
+                failing.downloadFileIfNeeded();
+                return null;
+            });
+
+            successfulDownload.get(30, TimeUnit.SECONDS);
+            try {
+                failingDownload.get(30, TimeUnit.SECONDS);
+            } catch (ExecutionException e) {
+                // Fails only if it ran first, before the other download put the file in place
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertEquals(LIGANDS_CSV, read(localFile()));
+        assertNoPartialFiles();
+    }
+
+    @Test
+    public void simultaneousDownloadsIfNeededFetchTheFileOnce() throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<?>> downloads = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                GuideToPharmacologyFileRetriever retriever = retriever(VALID_KEY);
+                downloads.add(executor.submit(() -> {
+                    retriever.downloadFileIfNeeded();
+                    return null;
+                }));
+            }
+            for (Future<?> download : downloads) {
+                download.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertEquals(1, downloadRequests.get());
+        assertEquals(LIGANDS_CSV, read(localFile()));
     }
 
     @Test
