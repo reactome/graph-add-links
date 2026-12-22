@@ -155,7 +155,10 @@
         <dependency>
             <groupId>org.reactome.release.verifier</groupId>
             <artifactId>verifier-lib</artifactId>
-            <version>1.0-SNAPSHOT</version>
+            <!-- The release on Maven Central, so a clean machine or CI can build without a
+                 locally installed snapshot. Its code is the 1.0-SNAPSHOT's but for comments;
+                 it brings newer commons-compress (1.28) and AWS S3 SDK (2.57.3). -->
+            <version>1.0.0</version>
         </dependency>
     </dependencies>
 </project>
