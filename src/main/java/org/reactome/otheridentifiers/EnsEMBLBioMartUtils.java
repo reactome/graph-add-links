@@ -12,12 +12,14 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -58,14 +60,26 @@ public class EnsEMBLBioMartUtils {
      *
      * @param filePath File to replace
      * @param fileContent All lines of the file, e.g. the BioMart responses for every search term
-     * @throws IOException Thrown if the file can not be written
+     * @throws IOException Thrown if fileContent is empty (BioMart returned no rows with an identifier), leaving any
+     * existing file untouched, or if the file can not be written
      */
     public static void saveFile(Path filePath, List<String> fileContent) throws IOException {
-        Path directory = filePath.toAbsolutePath().getParent();
-        Files.createDirectories(directory);
-        Path temporaryFilePath = Files.createTempFile(directory, filePath.getFileName().toString(), ".tmp");
+        if (fileContent.isEmpty()) {
+            throw new IOException(
+                "EnsEMBL BioMart returned no rows with an identifier for " + filePath + "; the file was not replaced"
+            );
+        }
+
+        Path absoluteFilePath = filePath.toAbsolutePath();
+        Files.createDirectories(absoluteFilePath.getParent());
+        // Files.createTempFile is deliberately not used: it creates the file owner-only (0600), which the move
+        // would carry over to the saved file. Creating it without explicit attributes applies the process umask,
+        // giving the same permissions a directly written file would have.
+        Path temporaryFilePath = absoluteFilePath.resolveSibling(
+            absoluteFilePath.getFileName() + "." + UUID.randomUUID() + ".part"
+        );
         try {
-            Files.write(temporaryFilePath, fileContent);
+            Files.write(temporaryFilePath, fileContent, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
             moveIntoPlace(temporaryFilePath, filePath);
         } finally {
             Files.deleteIfExists(temporaryFilePath);
