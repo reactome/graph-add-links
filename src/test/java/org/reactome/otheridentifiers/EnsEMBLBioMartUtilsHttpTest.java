@@ -62,6 +62,21 @@ public class EnsEMBLBioMartUtilsHttpTest {
             redirect(exchange, 308, "http://" + hostAndPort() + "/content"));
         server.createContext("/redirect-without-location", exchange -> respond(exchange, 308, ""));
         server.createContext("/loop", exchange -> redirect(exchange, 308, "/loop"));
+        // Relative redirects at different path depths: each Location must be resolved against the url that sent it
+        server.createContext("/deep/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            if (path.equals("/deep/a/b/start")) {
+                redirect(exchange, 308, "../c/next");
+            } else if (path.equals("/deep/a/c/next")) {
+                redirect(exchange, 302, "final");
+            } else if (path.equals("/deep/a/c/final")) {
+                respond(exchange, 200, "deep content\n");
+            } else {
+                respond(exchange, 404, "");
+            }
+        });
+        server.createContext("/redirect-to-file", exchange -> redirect(exchange, 308, "file:///etc/hostname"));
+        server.createContext("/redirect-to-ftp", exchange -> redirect(exchange, 302, "ftp://example.org/file"));
         server.createContext("/stall-before-response", exchange -> {
             awaitRelease();
             respond(exchange, 200, "too late\n");
@@ -110,19 +125,53 @@ public class EnsEMBLBioMartUtilsHttpTest {
         assertEquals(Arrays.asList("line one", "line two"), get("/absolute-redirect"));
     }
 
-    @Test
-    public void followsUpToMaximumRedirects() throws IOException {
+    @ParameterizedTest
+    @ValueSource(ints = {301, 302, 303, 307, 308})
+    public void followsUpToMaximumRedirects(int status) throws IOException {
         assertEquals(
             Arrays.asList("line one", "line two"),
-            get("/redirect/308/" + EnsEMBLBioMartUtils.MAX_REDIRECTS)
+            get("/redirect/" + status + "/" + EnsEMBLBioMartUtils.MAX_REDIRECTS)
         );
     }
 
-    @Test
-    public void refusesMoreThanMaximumRedirects() {
+    // For 301/302/303/307 this also checks that HttpURLConnection is not following redirects itself, which would
+    // bypass the limit (it follows up to 20)
+    @ParameterizedTest
+    @ValueSource(ints = {301, 302, 303, 307, 308})
+    public void refusesMoreThanMaximumRedirects(int status) {
         RuntimeException e = assertThrows(RuntimeException.class,
-            () -> get("/redirect/308/" + (EnsEMBLBioMartUtils.MAX_REDIRECTS + 1)));
+            () -> get("/redirect/" + status + "/" + (EnsEMBLBioMartUtils.MAX_REDIRECTS + 1)));
         assertTrue(e.getMessage().contains("Too many redirects"), e.getMessage());
+    }
+
+    @Test
+    public void resolvesEachRelativeRedirectAgainstTheUrlThatSentIt() throws IOException {
+        assertEquals(Arrays.asList("deep content"), get("/deep/a/b/start"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/redirect-to-file", "/redirect-to-ftp"})
+    public void refusesRedirectToNonHttpUrl(String path) {
+        IOException e = assertThrows(IOException.class, () -> get(path));
+        assertTrue(e.getMessage().contains("non-HTTP"), e.getMessage());
+    }
+
+    // An https to http redirect cannot be served by the local http-only server, so the rule is tested directly
+    @Test
+    public void refusesRedirectFromHttpsToHttp() {
+        IOException e = assertThrows(IOException.class, () -> EnsEMBLBioMartUtils.checkRedirectAllowed(
+            new URL("https://www.ensembl.org/biomart/martservice?query=x"),
+            new URL("http://jun2026.archive.ensembl.org/biomart/martservice?query=x")
+        ));
+        assertTrue(e.getMessage().contains("insecure"), e.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://a.org/x http://b.org/y", "http://a.org/x https://b.org/y",
+        "https://a.org/x https://b.org/y"})
+    public void allowsRedirectBetweenHttpUrlsWithoutDowngrade(String fromAndTo) throws IOException {
+        String[] urls = fromAndTo.split(" ");
+        EnsEMBLBioMartUtils.checkRedirectAllowed(new URL(urls[0]), new URL(urls[1]));
     }
 
     @Test

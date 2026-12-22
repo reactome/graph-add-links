@@ -191,6 +191,7 @@ public class EnsEMBLBioMartUtils {
     /**
      * Opens a connection to the url, following redirects itself: HttpURLConnection does not follow 308
      * (Permanent Redirect), which www.ensembl.org BioMart now answers with to send requests to an archive host.
+     * Only redirects to http or https are followed, and never from https to http (see checkRedirectAllowed).
      */
     private static HttpURLConnection openFollowingRedirects(
         URL url, int connectTimeoutMilliseconds, int readTimeoutMilliseconds) throws IOException {
@@ -198,11 +199,18 @@ public class EnsEMBLBioMartUtils {
         URL currentURL = url;
         for (int redirectCount = 0; ; redirectCount++) {
             HttpURLConnection httpURLConnection = (HttpURLConnection) currentURL.openConnection();
-            httpURLConnection.setInstanceFollowRedirects(false);
-            httpURLConnection.setConnectTimeout(connectTimeoutMilliseconds);
-            httpURLConnection.setReadTimeout(readTimeoutMilliseconds);
-            int responseCode = httpURLConnection.getResponseCode();
-            String location = httpURLConnection.getHeaderField("Location");
+            int responseCode;
+            String location;
+            try {
+                httpURLConnection.setInstanceFollowRedirects(false);
+                httpURLConnection.setConnectTimeout(connectTimeoutMilliseconds);
+                httpURLConnection.setReadTimeout(readTimeoutMilliseconds);
+                responseCode = httpURLConnection.getResponseCode();
+                location = httpURLConnection.getHeaderField("Location");
+            } catch (IOException | RuntimeException e) {
+                httpURLConnection.disconnect();
+                throw e;
+            }
             if (!isRedirect(responseCode) || location == null) {
                 return httpURLConnection;
             }
@@ -210,7 +218,27 @@ public class EnsEMBLBioMartUtils {
             if (redirectCount >= MAX_REDIRECTS) {
                 throw new RuntimeException("Too many redirects starting from url " + url);
             }
-            currentURL = new URL(currentURL, location);
+            URL redirectURL = new URL(currentURL, location);
+            checkRedirectAllowed(currentURL, redirectURL);
+            currentURL = redirectURL;
+        }
+    }
+
+    /**
+     * Refuses a redirect to anything but http or https, and from https to http: a downgrade would let anyone on
+     * the network path serve rows (and a completion stamp) that would be accepted as BioMart's.
+     *
+     * @param fromURL URL that answered with the redirect
+     * @param toURL URL the redirect points to
+     * @throws IOException if the redirect is not allowed
+     */
+    static void checkRedirectAllowed(URL fromURL, URL toURL) throws IOException {
+        String toProtocol = toURL.getProtocol().toLowerCase();
+        if (!toProtocol.equals("http") && !toProtocol.equals("https")) {
+            throw new IOException("Refusing redirect from " + fromURL + " to non-HTTP url " + toURL);
+        }
+        if (fromURL.getProtocol().equalsIgnoreCase("https") && toProtocol.equals("http")) {
+            throw new IOException("Refusing redirect from " + fromURL + " to insecure url " + toURL);
         }
     }
 
