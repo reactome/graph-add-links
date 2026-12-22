@@ -10,6 +10,10 @@ import org.reactome.DownloadInfo;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
+import java.net.URI;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -31,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
 public class COSMICSignedDownloadTest {
     private static final String LOCAL_FILE_NAME = "Cosmic_Genes_Tsv_GRCh38.tar";
     private static final String SIGNATURE = "X-Amz-Signature=0123456789abcdef";
+    private static final int TEST_TIMEOUT_MILLISECONDS = 5000;
     private static final byte[] FILE_CONTENT = "the COSMIC archive".getBytes(StandardCharsets.UTF_8);
 
     private HttpServer server;
@@ -117,6 +122,11 @@ public class COSMICSignedDownloadTest {
         COSMICFileRetriever.COSMICAuthenticationFileRetriever retriever =
             new COSMICFileRetriever.COSMICAuthenticationFileRetriever(downloadable()) {
                 @Override
+                protected int twoMinutes() {
+                    return TEST_TIMEOUT_MILLISECONDS;
+                }
+
+                @Override
                 protected void writeLocalFile(LocalFileWriter localFileWriter) throws IOException {
                     // Every write to the local file fails, as on a full disk
                     localFileWriter.write(new OutputStream() {
@@ -131,6 +141,63 @@ public class COSMICSignedDownloadTest {
         IOException e = assertThrows(IOException.class, () -> retriever.downloadFromSignedURL(signedURL("file")));
 
         assertSame(diskFull, e, "a local disk error is not reported as a failed download: " + e);
+    }
+
+    @Test
+    public void runtimeExceptionWritingTheLocalFileIsThrownUnchanged() {
+        IllegalStateException localError = new IllegalStateException("local stream closed");
+        COSMICFileRetriever.COSMICAuthenticationFileRetriever retriever =
+            new COSMICFileRetriever.COSMICAuthenticationFileRetriever(downloadable()) {
+                @Override
+                protected int twoMinutes() {
+                    return TEST_TIMEOUT_MILLISECONDS;
+                }
+
+                @Override
+                protected void writeLocalFile(LocalFileWriter localFileWriter) throws IOException {
+                    localFileWriter.write(new OutputStream() {
+                        @Override
+                        public void write(int b) {
+                            throw localError;
+                        }
+                    });
+                }
+            };
+
+        IllegalStateException e =
+            assertThrows(IllegalStateException.class, () -> retriever.downloadFromSignedURL(signedURL("file")));
+
+        assertSame(localError, e);
+    }
+
+    @Test
+    public void runtimeExceptionFromTheConnectionFailsWithoutTheURL() throws IOException {
+        // A RuntimeException naming the URL while connecting; getResponseCode() then throws one again, wrapping it
+        ProxySelector defaultProxySelector = ProxySelector.getDefault();
+        ProxySelector.setDefault(new ProxySelector() {
+            @Override
+            public List<Proxy> select(URI uri) {
+                if (uri.toString().contains(SIGNATURE)) {
+                    throw new IllegalArgumentException("cannot route " + uri);
+                }
+                return defaultProxySelector.select(uri);
+            }
+
+            @Override
+            public void connectFailed(URI uri, SocketAddress address, IOException e) {
+                defaultProxySelector.connectFailed(uri, address, e);
+            }
+        });
+        try {
+            URL signedURL = signedURL("file");
+            IOException e = assertThrows(IOException.class, () -> retriever().downloadFromSignedURL(signedURL));
+
+            assertHoldsNoSignedURL(e);
+            assertTrue(e.getMessage().contains("no HTTP response"), e.getMessage());
+            assertTrue(e.getMessage().contains("IllegalArgumentException"), e.getMessage());
+        } finally {
+            ProxySelector.setDefault(defaultProxySelector);
+        }
     }
 
     @Test
@@ -177,7 +244,13 @@ public class COSMICSignedDownloadTest {
     }
 
     private COSMICFileRetriever.COSMICAuthenticationFileRetriever retriever() {
-        return new COSMICFileRetriever.COSMICAuthenticationFileRetriever(downloadable());
+        return new COSMICFileRetriever.COSMICAuthenticationFileRetriever(downloadable()) {
+            @Override
+            protected int twoMinutes() {
+                // So a test that goes wrong fails in seconds rather than waiting on the 2-minute timeouts
+                return TEST_TIMEOUT_MILLISECONDS;
+            }
+        };
     }
 
     private DownloadInfo.Downloadable downloadable() {

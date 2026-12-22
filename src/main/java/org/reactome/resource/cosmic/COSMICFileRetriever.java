@@ -137,7 +137,7 @@ public class COSMICFileRetriever implements Retriever {
                     try {
                         transferResponseBody(httpURLConnection, localFileOutputStream);
                     } catch (LocalFileWriteException e) {
-                        throw e.getLocalFileError();
+                        e.throwLocalFileError();
                     } catch (IOException | RuntimeException e) {
                         throw signedDownloadFailure(httpURLConnection, e);
                     }
@@ -153,7 +153,9 @@ public class COSMICFileRetriever implements Retriever {
                 // The status of a response already received; a connection that never got one throws again
                 int responseCode = httpURLConnection.getResponseCode();
                 status = responseCode < 0 ? "no valid HTTP response" : "HTTP status " + responseCode;
-            } catch (IOException noResponse) {
+            } catch (IOException | RuntimeException noResponse) {
+                // A connection that failed with a RuntimeException throws one again here, wrapping the first,
+                // whose message can hold the signed URL
                 status = "no HTTP response";
             }
             // The original exception is not kept as the cause: its message holds the signed URL
@@ -208,7 +210,7 @@ public class COSMICFileRetriever implements Retriever {
             public void write(int b) throws IOException {
                 try {
                     out.write(b);
-                } catch (IOException e) {
+                } catch (IOException | RuntimeException e) {
                     throw new LocalFileWriteException(e);
                 }
             }
@@ -217,7 +219,7 @@ public class COSMICFileRetriever implements Retriever {
             public void write(byte[] b, int off, int len) throws IOException {
                 try {
                     out.write(b, off, len);
-                } catch (IOException e) {
+                } catch (IOException | RuntimeException e) {
                     throw new LocalFileWriteException(e);
                 }
             }
@@ -226,22 +228,28 @@ public class COSMICFileRetriever implements Retriever {
             public void flush() throws IOException {
                 try {
                     out.flush();
-                } catch (IOException e) {
+                } catch (IOException | RuntimeException e) {
                     throw new LocalFileWriteException(e);
                 }
             }
         }
 
         private static class LocalFileWriteException extends IOException {
-            private final IOException localFileError;
+            private final Exception localFileError;
 
-            LocalFileWriteException(IOException localFileError) {
+            LocalFileWriteException(Exception localFileError) {
                 super(localFileError.getMessage());
                 this.localFileError = localFileError;
             }
 
-            IOException getLocalFileError() {
-                return this.localFileError;
+            /**
+             * Throws the error from writing the local file, as it was thrown.
+             */
+            void throwLocalFileError() throws IOException {
+                if (this.localFileError instanceof IOException) {
+                    throw (IOException) this.localFileError;
+                }
+                throw (RuntimeException) this.localFileError;
             }
         }
 
