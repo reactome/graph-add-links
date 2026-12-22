@@ -7,25 +7,22 @@ import org.reactome.DownloadInfo;
 import org.reactome.utils.ConfigParser;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 /**
  * Retrieves files from the Guide to Pharmacology downloads endpoint
@@ -37,18 +34,18 @@ import java.util.concurrent.ConcurrentMap;
  *
  * A missing, wrong or expired key is answered with a redirect to the site's login page rather than an error
  * status, so redirects are not followed, and a download is only kept if it is a CSV file with the columns
- * Reactome reads from it.  Any previously downloaded copy is removed before downloading, so a failed download
- * never leaves an older release's file to be inserted.
+ * Reactome reads from it.  A missing, invalid or stale local file is removed before downloading, so a failed
+ * download never leaves an older release's file to be inserted.
+ *
+ * GTPLigands and PharmacoDB both download to gtp-ligands.csv in parallel: SingleRetriever's per-file lock makes the
+ * second one find the file the first just downloaded and leave it alone, and the file is written through
+ * BasicFileRetriever's writeLocalFile.
  */
 public class GuideToPharmacologyFileRetriever extends BasicFileRetriever {
     public static final String API_KEY_CONFIG_PROPERTY = "gtpApiKey";
     static final String API_KEY_HEADER = "GTP-API-Key";
     private static final String GTP_HOST = "www.guidetopharmacology.org";
     private static final String VERSION_LINE_MARKER = "GtoPdb Version";
-    private static final int MAXIMUM_FILE_AGE_IN_DAYS = 2;
-
-    // GTPLigands and PharmacoDB both download to gtp-ligands.csv, in parallel: one lock per local file
-    private static final ConcurrentMap<Path, Object> LOCAL_FILE_LOCKS = new ConcurrentHashMap<>();
 
     private static final Map<String, List<String>> REQUIRED_COLUMNS_BY_FILE_NAME;
     static {
@@ -68,63 +65,22 @@ public class GuideToPharmacologyFileRetriever extends BasicFileRetriever {
     }
 
     /**
-     * Checks and downloads under a lock for the local file, so a retriever that finds the file just downloaded by
-     * another (fresh and valid) leaves it alone, rather than deleting it and possibly failing its own download.
+     * Called by SingleRetriever.downloadFileIfNeeded while holding the lock for the local file: a missing, empty,
+     * old or invalid (e.g. a saved login page) file is downloaded again; a fresh, valid one is left alone.
      */
     @Override
-    public void downloadFileIfNeeded() throws IOException {
-        Path lockKey = getLocalFilePath().toAbsolutePath().normalize();
-        synchronized (LOCAL_FILE_LOCKS.computeIfAbsent(lockKey, key -> new Object())) {
-            if (shouldDownloadFile()) {
-                downloadFile();
-            }
-        }
-    }
-
-    @Override
     protected boolean shouldDownloadFile() {
-        Path localFilePath = getLocalFilePath();
-        return !isExpectedCSVFile(localFilePath) || isOlderThanMaximumAge(localFilePath);
-    }
-
-    private boolean isOlderThanMaximumAge(Path filePath) {
-        try {
-            Instant lastModifiedTime = Files.getLastModifiedTime(filePath).toInstant();
-            return Duration.between(lastModifiedTime, Instant.now()).toDays() > MAXIMUM_FILE_AGE_IN_DAYS;
-        } catch (IOException e) {
-            return true;
-        }
+        return super.shouldDownloadFile() || !isExpectedCSVFile(getDownloadable().getLocalFilePath());
     }
 
     @Override
     public void downloadFile() throws IOException {
-        Path localFilePath = getLocalFilePath();
-        Files.createDirectories(localFilePath.toAbsolutePath().getParent());
         // Only reached for a missing, invalid or stale file: remove it first, so if this download fails,
         // nothing stale is left to be inserted
-        Files.deleteIfExists(localFilePath);
+        Files.deleteIfExists(getDownloadable().getLocalFilePath());
 
         String apiKey = getApiKey();
-        // A unique temporary file: GTPLigands and PharmacoDB both download to gtp-ligands.csv, in parallel
-        Path partialFilePath = Files.createTempFile(
-            localFilePath.toAbsolutePath().getParent(), localFilePath.getFileName() + ".", ".part"
-        );
-        try {
-            downloadTo(partialFilePath, apiKey);
-            if (!isExpectedCSVFile(partialFilePath)) {
-                throw new IOException("Downloaded " + getDownloadable().getRemoteFileName() +
-                    " from Guide to Pharmacology is not a CSV file with the columns " + getRequiredColumns());
-            }
-            Files.move(partialFilePath, localFilePath,
-                StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } finally {
-            Files.deleteIfExists(partialFilePath);
-        }
-    }
-
-    private void downloadTo(Path filePath, String apiKey) throws IOException {
-        URL remoteURL = getResourceFileRemoteURL();
-        HttpURLConnection httpURLConnection = (HttpURLConnection) remoteURL.openConnection();
+        HttpURLConnection httpURLConnection = (HttpURLConnection) getResourceFileRemoteURL().openConnection();
         // A bad key is redirected to the login page, which must not be followed and saved as the CSV file
         httpURLConnection.setInstanceFollowRedirects(false);
         httpURLConnection.addRequestProperty("Accept", "text/csv,text/plain,*/*");
@@ -135,28 +91,39 @@ public class GuideToPharmacologyFileRetriever extends BasicFileRetriever {
         httpURLConnection.setReadTimeout(twoMinutes());
 
         try {
-            int responseCode = httpURLConnection.getResponseCode();
-            if (responseCode != HttpURLConnection.HTTP_OK) {
-                String location = httpURLConnection.getHeaderField("Location");
-                throw new IOException("Unable to download " + getDownloadable().getRemoteFileName() +
-                    " from Guide to Pharmacology (HTTP " + responseCode + " " +
-                    httpURLConnection.getResponseMessage() +
-                    (location != null ? ", redirected to " + location : "") + "). Check the '" +
-                    API_KEY_CONFIG_PROPERTY + "' value in the configuration file.");
+            checkResponse(httpURLConnection);
+
+            // The files are a few megabytes: read the whole body (failing if it is cut off), check it, and only
+            // then write it, so a file that is not the expected CSV is never moved into place
+            ByteArrayOutputStream responseBody = new ByteArrayOutputStream();
+            transferResponseBody(httpURLConnection, responseBody);
+            byte[] content = responseBody.toByteArray();
+            if (!isExpectedCSV(content)) {
+                throw new IOException("Downloaded " + getDownloadable().getRemoteFileName() +
+                    " from Guide to Pharmacology is not a CSV file with the columns " + getRequiredColumns());
             }
 
-            String contentType = httpURLConnection.getContentType();
-            if (contentType != null && contentType.toLowerCase().contains("html")) {
-                throw new IOException("Unable to download " + getDownloadable().getRemoteFileName() +
-                    " from Guide to Pharmacology: received " + contentType + " instead of a CSV file. Check the '" +
-                    API_KEY_CONFIG_PROPERTY + "' value in the configuration file.");
-            }
-
-            try (InputStream inputStream = httpURLConnection.getInputStream()) {
-                Files.copy(inputStream, filePath, StandardCopyOption.REPLACE_EXISTING);
-            }
+            writeLocalFile(outputStream -> outputStream.write(content));
         } finally {
             httpURLConnection.disconnect();
+        }
+    }
+
+    private void checkResponse(HttpURLConnection httpURLConnection) throws IOException {
+        int responseCode = httpURLConnection.getResponseCode();
+        if (responseCode != HttpURLConnection.HTTP_OK) {
+            String location = httpURLConnection.getHeaderField("Location");
+            throw new IOException("Unable to download " + getDownloadable().getRemoteFileName() +
+                " from Guide to Pharmacology (HTTP " + responseCode + " " + httpURLConnection.getResponseMessage() +
+                (location != null ? ", redirected to " + location : "") + "). Check the '" +
+                API_KEY_CONFIG_PROPERTY + "' value in the configuration file.");
+        }
+
+        String contentType = httpURLConnection.getContentType();
+        if (contentType != null && contentType.toLowerCase().contains("html")) {
+            throw new IOException("Unable to download " + getDownloadable().getRemoteFileName() +
+                " from Guide to Pharmacology: received " + contentType + " instead of a CSV file. Check the '" +
+                API_KEY_CONFIG_PROPERTY + "' value in the configuration file.");
         }
     }
 
@@ -170,20 +137,32 @@ public class GuideToPharmacologyFileRetriever extends BasicFileRetriever {
         }
 
         try (BufferedReader reader = Files.newBufferedReader(filePath, StandardCharsets.UTF_8)) {
-            String headerLine = reader.readLine();
-            if (headerLine != null && headerLine.contains(VERSION_LINE_MARKER)) {
-                headerLine = reader.readLine();
-            }
-            if (headerLine == null) {
-                return false;
-            }
-
-            List<String> columns = getColumns(headerLine.replace("\uFEFF", ""));
-            return !columns.isEmpty() && !columns.get(0).trim().startsWith("<") &&
-                columns.containsAll(getRequiredColumns());
+            return isExpectedCSV(reader);
         } catch (IOException | RuntimeException e) {
             return false;
         }
+    }
+
+    private boolean isExpectedCSV(byte[] content) {
+        try (BufferedReader reader = new BufferedReader(
+                 new InputStreamReader(new ByteArrayInputStream(content), StandardCharsets.UTF_8))) {
+            return isExpectedCSV(reader);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private boolean isExpectedCSV(BufferedReader reader) throws IOException {
+        String headerLine = reader.readLine();
+        if (headerLine != null && headerLine.contains(VERSION_LINE_MARKER)) {
+            headerLine = reader.readLine();
+        }
+        if (headerLine == null) {
+            return false;
+        }
+
+        List<String> columns = getColumns(headerLine.replace("\uFEFF", ""));
+        return !columns.isEmpty() && !columns.get(0).startsWith("<") && columns.containsAll(getRequiredColumns());
     }
 
     private List<String> getColumns(String headerLine) throws IOException {
@@ -208,10 +187,6 @@ public class GuideToPharmacologyFileRetriever extends BasicFileRetriever {
         String encodedFileName =
             URLEncoder.encode(getDownloadable().getRemoteFileName(), StandardCharsets.UTF_8.name());
         return new URL(getDownloadable().getBaseRemoteURL().toString() + "?file=" + encodedFileName);
-    }
-
-    protected Path getLocalFilePath() {
-        return getDownloadable().getLocalFilePath();
     }
 
     protected String getApiKey() {

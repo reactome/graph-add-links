@@ -11,8 +11,8 @@ import org.reactome.DownloadInfo;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 public class GuideToPharmacologyFileRetrieverTest {
     private static final String VALID_KEY = "valid-key";
@@ -269,6 +270,19 @@ public class GuideToPharmacologyFileRetrieverTest {
     }
 
     @Test
+    public void downloadedFileKeepsDefaultPermissions() throws IOException {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+        Path directlyWrittenFile = Files.write(downloadDirectory.resolve("direct.csv"), new byte[0]);
+
+        retriever(VALID_KEY).downloadFileIfNeeded();
+
+        // Not owner-only (0600), as a file moved from Files.createTempFile would be
+        assertEquals(
+            Files.getPosixFilePermissions(directlyWrittenFile), Files.getPosixFilePermissions(localFile())
+        );
+    }
+
+    @Test
     public void previouslySavedLoginPageIsNotAcceptedAsDownloadedFile() throws IOException {
         GuideToPharmacologyFileRetriever retriever = retriever(VALID_KEY);
 
@@ -280,21 +294,13 @@ public class GuideToPharmacologyFileRetrieverTest {
     }
 
     private GuideToPharmacologyFileRetriever retriever(String apiKey) {
-        DownloadInfo.Downloadable downloadable = new DownloadInfo("GTPLigands").getDownloadables().get(0);
-        URL serverURL = serverURL(downloadable.getRemoteFileName());
-        Path localFile = localFile();
+        // The retriever builds <baseURL>?file=ligand_id_mapping.csv, here against the local server
+        DownloadInfo.Downloadable downloadable = TestDownloadables.create(
+            "GTPLigands", "http://localhost:" + server.getAddress().getPort() + "/gtopdb-downloads",
+            "ligand_id_mapping.csv", "gtp-ligands.csv", downloadDirectory
+        );
 
         return new GuideToPharmacologyFileRetriever(downloadable) {
-            @Override
-            protected URL getResourceFileRemoteURL() {
-                return serverURL;
-            }
-
-            @Override
-            protected Path getLocalFilePath() {
-                return localFile;
-            }
-
             @Override
             protected String getApiKey() {
                 if (apiKey == null) {
@@ -303,14 +309,6 @@ public class GuideToPharmacologyFileRetrieverTest {
                 return apiKey;
             }
         };
-    }
-
-    private URL serverURL(String fileName) {
-        try {
-            return new URL("http://localhost:" + server.getAddress().getPort() + "/gtopdb-downloads?file=" + fileName);
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
     }
 
     private void writeStaleFile() throws IOException {
