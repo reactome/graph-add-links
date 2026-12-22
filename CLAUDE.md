@@ -59,7 +59,7 @@ the depth to the change. The reviewer's job is to break the change, not approve 
   what was checked, and for each finding the fix commit or why it was rejected.
   "No findings" still lists what was checked. Review again if the fixes change
   behaviour.
-- Merge with a merge commit; the branch is deleted on merge.
+- Merge with a merge commit, then delete the branch.
 
 ## Periodic review
 
@@ -70,5 +70,6 @@ the depth to the change. The reviewer's job is to break the change, not approve 
 - **Whoever opens a pull request checks whether one is due**: look at the newest
   file in `docs/reviews/`; if it is over a month old, or 5 or more pull requests
   have merged since (`gh pr list --state merged --search "merged:>YYYY-MM-DD"`),
-  run the periodic review before or alongside this pull request. With no file
-  there yet, one is due.
+  run the periodic review before or alongside this pull request. There is no
+  file there yet, so the first review is due with the next pull request after
+  the one that added this rule.

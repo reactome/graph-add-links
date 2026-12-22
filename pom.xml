@@ -80,13 +80,6 @@
         </resources>
     </build>
 
-    <repositories>
-        <repository>
-            <id>ossrh</id>
-            <name>Sonatype Snapshots</name>
-            <url>https://oss.sonatype.org/content/repositories/snapshots</url>
-        </repository>
-    </repositories>
 
     <dependencies>
         <dependency>
@@ -157,7 +150,7 @@
             <artifactId>verifier-lib</artifactId>
             <!-- The release on Maven Central, so a clean machine or CI can build without a
                  locally installed snapshot. Its code is the 1.0-SNAPSHOT's but for comments;
-                 it brings newer commons-compress (1.28) and AWS S3 SDK (2.57.3). -->
+                 it brings a newer AWS S3 SDK (2.57.3). -->
             <version>1.0.0</version>
         </dependency>
     </dependencies>

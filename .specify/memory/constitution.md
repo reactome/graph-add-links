@@ -1,8 +1,8 @@
 # Graph-Add-Links Constitution
 
-A starting set of principles, drawn from how this repository already works. Amend
-them with `/speckit-constitution` as the team decides; CLAUDE.md gives the day-to-day
-practice.
+**Draft**, for the team to agree or amend (with `/speckit-constitution`). Some of it is
+how the repository already works; some is the aim, and says so. CLAUDE.md gives the
+day-to-day practice.
 
 ## Core Principles
 
@@ -13,7 +13,9 @@ Reactome. A download that may be stale, truncated or an error page is refused, n
 inserted: a retriever checks what it received (status, type, the columns its
 processor reads) and fails with a clear message rather than leaving an older or
 broken file to be used. A resource that cannot be refreshed is reported, not
-silently carried over.
+silently carried over. *Not yet true everywhere:* the shared `BasicFileRetriever`
+checks no status or content type, so an error page served with a 200 would be saved;
+only some retrievers (Pharos, BioMart, HGNC's columns) check.
 
 ### II. Each resource stands on its own
 
@@ -54,4 +56,4 @@ amendment is a pull request that changes this file, says why, and bumps the vers
 (MAJOR for a removed or redefined principle, MINOR for a new one, PATCH for
 wording).
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-22 | **Last Amended**: 2026-12-22
+**Version**: 0.1.0 (draft) | **Ratified**: not yet | **Last Amended**: 2026-12-22
