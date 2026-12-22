@@ -14,7 +14,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -33,12 +37,13 @@ import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Checks that retrievers of different resources sharing one local file (e.g. ENZYME and ExplorEnz, which both
  * download enzyme.dat to IntEnz.dat) download it only once when run in separate threads, and that a failed download
- * leaves no partial file behind.
+ * leaves no partial file behind and keeps any previous file.
  *
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  *         Created 12/16/2026
@@ -47,6 +52,7 @@ public class BasicFileRetrieverConcurrencyTest {
     private static final String REMOTE_FILE_NAME = "enzyme.dat";
     private static final String LOCAL_FILE_NAME = "IntEnz.dat";
     private static final String FILE_CONTENT = "ID   1.1.1.1\nDR   P07327, ADH1A_HUMAN;\n//\n";
+    private static final String PREVIOUS_FILE_CONTENT = "ID   previous download\n//\n";
     private static final long SLOW_RESPONSE_MILLISECONDS = 500;
 
     private HttpServer httpServer;
@@ -129,6 +135,37 @@ public class BasicFileRetrieverConcurrencyTest {
     }
 
     @Test
+    public void interruptedDownloadKeepsPreviousFile() throws Exception {
+        writePreviousLocalFile();
+        this.truncateResponse = true;
+
+        assertThrows(IOException.class, () -> new BasicFileRetriever(getDownloadable()).downloadFile());
+
+        assertThat(readLocalFile(), is(equalTo(PREVIOUS_FILE_CONTENT)));
+        assertThat(getDownloadDirectoryFileNames(), contains(LOCAL_FILE_NAME));
+    }
+
+    @Test
+    public void failedRefreshOfStaleFileKeepsOldFile() throws Exception {
+        Path localFilePath = writePreviousLocalFile();
+        // Old enough that downloadFileIfNeeded refreshes it
+        FileTime staleModifiedTime = FileTime.from(
+            Instant.now().minus(Duration.ofDays(3)).truncatedTo(ChronoUnit.SECONDS)
+        );
+        Files.setLastModifiedTime(localFilePath, staleModifiedTime);
+        this.truncateResponse = true;
+
+        assertThrows(IOException.class, () -> new BasicFileRetriever(getDownloadable()).downloadFileIfNeeded());
+
+        // A refresh was attempted, failed, and left the old file as it was
+        assertThat(this.requestCount.get(), is(equalTo(1)));
+        assertThat(readLocalFile(), is(equalTo(PREVIOUS_FILE_CONTENT)));
+        assertThat(getDownloadDirectoryFileNames(), contains(LOCAL_FILE_NAME));
+        // Its modified time is unchanged, so it is still stale and the next run tries to refresh it again
+        assertThat(Files.getLastModifiedTime(localFilePath), is(equalTo(staleModifiedTime)));
+    }
+
+    @Test
     public void downloadedFileHasDefaultPermissions() throws Exception {
         assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
 
@@ -188,6 +225,12 @@ public class BasicFileRetrieverConcurrencyTest {
         try (Stream<Path> paths = Files.list(this.downloadDirectory)) {
             return paths.map(path -> path.getFileName().toString()).sorted().collect(Collectors.toList());
         }
+    }
+
+    private Path writePreviousLocalFile() throws IOException {
+        return Files.write(
+            this.downloadDirectory.resolve(LOCAL_FILE_NAME), PREVIOUS_FILE_CONTENT.getBytes(StandardCharsets.UTF_8)
+        );
     }
 
     private String readLocalFile() throws IOException {
