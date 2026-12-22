@@ -23,8 +23,11 @@ live in `specs/` so the team can read what was decided and what is done.
 
 ## Before pushing
 
-- **`mvn test` passes.** Mockito here does not yet support the newest JDKs; on one,
-  run `mvn test -DargLine=-Dnet.bytebuddy.experimental=true`.
+- **`mvn test` passes.** CI runs it on every pull request
+  (`.github/workflows/tests.yml`, on Java 11 as the release server's Jenkins
+  builds); run it before pushing so CI finds nothing new. Mockito here does not
+  yet support the newest JDKs; on one, run
+  `mvn test -DargLine=-Dnet.bytebuddy.experimental=true`.
 - **Prove a test fails** before trusting it passes: undo the change and watch it
   fail.
 - **Say what was tried live.** A change to how a resource is downloaded says in
