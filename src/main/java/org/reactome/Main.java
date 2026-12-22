@@ -254,7 +254,9 @@ public class Main {
         FileProcessor fileProcessor = getFileProcessor(resourceName);
 
         if (resourceIdentifierCreator.contains("OtherIdentifiersCreator")) {
-            return new OtherIdentifiersCreator(fileProcessor.getSourceToResourceIdentifiers());
+            return new OtherIdentifiersCreator(
+                ((OtherIdentifiersFileProcessor) fileProcessor).getSpeciesToUniProtToOtherIdentifiers()
+            );
         }
 
         return (IdentifierCreator) Class.forName(resourceIdentifierCreator)

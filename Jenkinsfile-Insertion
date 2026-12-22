@@ -6,8 +6,21 @@ import org.reactome.release.jenkins.utilities.Utilities
 // Shared library maintained at 'release-jenkins-utils' repository.
 def utils = new Utilities()
 
+def jarFile = "target/graph-add-links-jar-with-dependencies.jar"
+
 pipeline{
 	agent any
+
+	parameters{
+		string(
+			name: 'START_FROM_RESOURCE',
+			defaultValue: '',
+			description: 'Leave empty to insert every resource. To resume after a failed resource: restore the ' +
+				'graph.db.before.addlinks.<resource>.<release> dump left by the failed run, then enter that resource ' +
+				'name here (exactly as --list_resources prints it). Insertion starts from that resource, and the ' +
+				'pre-AddLinks backup and the index creation are skipped.'
+		)
+	}
 
 	stages{
 
@@ -18,14 +31,21 @@ pipeline{
 					// This queries the Jenkins API to confirm that the most recent builds of AddLinks-Download and Orthoinference were successful.
 					utils.checkUpstreamBuildsSucceeded("AddLinks-Download")
 					utils.checkUpstreamBuildsSucceeded("Relational-Database-Updates/job/Orthoinference")
-					}
 				}
+			}
 		}
 
 		// Download from S3 the addlinks files that should have been created by the AddLinks-Downloads step.
 		stage('Setup: Download AddLinks files from S3 bucket'){
 			steps{
 				script{
+					// A failed run leaves the downloads in /tmp (they are only deleted by the archive stage),
+					// and moving a fresh copy over them would fail.
+					if (resumeFromResource() && fileExists('/tmp/add-links-downloads')) {
+						echo "Resuming from ${resumeFromResource()}: reusing the downloads already in /tmp/add-links-downloads"
+						return
+					}
+
 					def releaseVersion = utils.getReleaseVersion()
 					def downloadsArchive = "addlinks-downloads-v${releaseVersion}.tar"
 					sh "aws s3 --no-progress cp ${env.S3_RELEASE_DIRECTORY_URL}/${releaseVersion}/add_links/downloads/data/${downloadsArchive}.gz ."
@@ -39,14 +59,18 @@ pipeline{
 		}
 
 		// This stage backs up the graph database before it is modified.
+		// Skipped when resuming: the database has already been modified, and this backup already exists.
 		stage('Setup: Backup graph database before AddLinks insertion'){
+			when{
+				expression{ !resumeFromResource() }
+			}
 			steps{
 				script{
 					def releaseVersion = utils.getReleaseVersion()
 
-					sh "sudo service neo4j stop"
-					sh "sudo neo4j-admin dump --database=graph.db --to=./graph.db.before.addlinks.${releaseVersion}"
-					sh "sudo service neo4j start"
+					// No "rm -f" first: if this backup already exists, the dump fails rather than
+					// overwrite the pre-AddLinks state with a partly inserted one on a rerun.
+					backupGraphDatabase("graph.db.before.addlinks.${releaseVersion}")
 				}
 			}
 		}
@@ -61,16 +85,27 @@ pipeline{
 		}
 
 		// This stage adds indexes for Neo4j to speed-up the add-links insertion of nodes and relationships
+		// Skipped when resuming: the indexes are created before the first per-resource backup, so the restored dump has them.
 		stage('Setup: Add Neo4j indexes for efficiency') {
+			when{
+				expression{ !resumeFromResource() }
+			}
 			steps {
 				script {
-					withCredentials([usernamePassword(credentialsId: 'neo4jUsernamePassword', passwordVariable: 'pass', usernameVariable: 'user')]){
-						sh "cypher-shell -u ${user} -p ${pass} \"CREATE INDEX ON :DatabaseObject(dbId);\""
-						sh "cypher-shell -u ${user} -p ${pass} \"CREATE INDEX ON :ReferenceSequence(dbId);\""
-						sh "cypher-shell -u ${user} -p ${pass} \"CREATE INDEX ON :DatabaseIdentifier(dbId);\""
-						sh "cypher-shell -u ${user} -p ${pass} \"CREATE INDEX ON :ReferenceDatabase(dbId);\""
-						sh "cypher-shell -u ${user} -p ${pass} \"CREATE INDEX ON :InstanceEdit(dbId);\""
-						sh "cypher-shell -u ${user} -p ${pass} \"CREATE INDEX ON :ReferenceGeneProduct(dbId)\""
+					def indexes = [
+						":DatabaseObject(dbId)",
+						":ReferenceSequence(dbId)",
+						":DatabaseIdentifier(dbId)",
+						":ReferenceDatabase(dbId)",
+						":InstanceEdit(dbId)",
+						":ReferenceGeneProduct(dbId)"
+					]
+					withCredentials([usernamePassword(credentialsId: 'neo4jUsernamePassword', passwordVariable: 'neo4jPass', usernameVariable: 'neo4jUser')]){
+						for (String index : indexes) {
+							// \$ leaves the credentials for the shell to expand, so Groovy never puts them in the command;
+							// only the index is substituted by Groovy.
+							sh "cypher-shell -u \"\$neo4jUser\" -p \"\$neo4jPass\" \"CREATE INDEX ON ${index};\""
+						}
 					}
 				}
 			}
@@ -78,16 +113,57 @@ pipeline{
 
 		// This stage runs the insertion component of AddLinks. It will build links to various external resources and connect them to the relevant instances.
 		// It also connects these linkouts to ReferenceDatabase objects that pertain to their original resource.
+		//
+		// Each resource the jar supports (from --list_resources) is inserted in its own stage. Before each resource,
+		// the graph database is dumped to graph.db.before.addlinks.<resource>.<release>, and the previous resource's
+		// dump is deleted, so only the most recent one is kept on disk. If a resource fails, its dump is left in the
+		// workspace and holds the database as it was just before that resource. To roll back:
+		//   sudo service neo4j stop
+		//   sudo neo4j-admin load --from=./graph.db.before.addlinks.<resource>.<release> --database=graph.db --force
+		//   sudo service neo4j start
+		// then rerun the job with START_FROM_RESOURCE set to <resource>.
 		stage('Main: AddLinks Insertions'){
 			steps{
 				script{
-					withCredentials([file(credentialsId: 'Config', variable: 'ConfigFile')]){
-						// Take personId from config file and update it in addlinks.properties before building jar file.
-						updatePersonIdInProperties("${ConfigFile}")
+					def releaseVersion = utils.getReleaseVersion()
+					def allResourceNames = getResourceNames(jarFile)
+					def resourceNames = allResourceNames
+					def startResource = resumeFromResource()
+					if (startResource) {
+						resourceNames = resourcesStartingFrom(allResourceNames, startResource)
+						if (resourceNames == null) {
+							error("START_FROM_RESOURCE '${startResource}' is not a supported resource. " +
+								"Supported resources: ${allResourceNames.join(', ')}")
+						}
+						echo "Resuming from ${startResource}: skipping ${allResourceNames.size() - resourceNames.size()} resources"
+					}
+					echo "AddLinks will insert ${resourceNames.size()} resources: ${resourceNames.join(', ')}"
 
-						sh "cp $ConfigFile src/main/resources/config.properties"
-						sh """java -Xmx${env.JAVA_MEM_MAX}m -jar target/graph-add-links-1.0-SNAPSHOT-jar-with-dependencies.jar --insertions --config $ConfigFile"""
-						sh "rm -f src/main/resources/config.properties"
+					// The jar reads the config (including personId, used for the InstanceEdit) from the file given
+					// with --config, so nothing needs to be copied into src/main/resources.
+					withCredentials([file(credentialsId: 'Config', variable: 'ConfigFile')]){
+						def previousBackup = null
+						for (String resourceName : resourceNames) {
+							stage("Main: Insert ${resourceName}"){
+								def backup = "graph.db.before.addlinks.${resourceName}.${releaseVersion}"
+								sh "sudo rm -f ./${backup}"
+								backupGraphDatabase(backup)
+
+								// The new backup includes everything the previous one held.
+								if (previousBackup) {
+									sh "sudo rm -f ./${previousBackup}"
+								}
+								previousBackup = backup
+
+								sh """java -Xmx${env.JAVA_MEM_MAX}m -jar ${jarFile} --insertions --resources ${resourceName} --config $ConfigFile"""
+							}
+						}
+
+						// Every resource succeeded: the last intermediate backup is no longer needed.
+						// The pre-AddLinks backup from the setup stage is kept.
+						if (previousBackup) {
+							sh "sudo rm -f ./${previousBackup}"
+						}
 					}
 				}
 			}
@@ -127,13 +203,68 @@ pipeline{
 	}
 }
 
-// Localized method for swapping the personId from the addlinks.properties file.
-// TODO: Add method to shared groovy library.
-def updatePersonIdInProperties(configFile) {
-		def personId = sh (
-		script: "grep personId $configFile | cut -d = -f2",
+// Returns the names of the resources the jar supports, as printed by its --list_resources option.
+def getResourceNames(jarFile) {
+	def output = sh(
+		script: "java -jar ${jarFile} --list_resources",
 		returnStdout: true
-	).trim()
-	sh "git checkout src/main/resources/addlinks.properties"
-	sh "sed -i -e 's/executeAsPersonID=/executeAsPersonID=${personId}/g' src/main/resources/addlinks.properties"
+	)
+	def resourceNames = parseResourceNames(output)
+	if (resourceNames.isEmpty()) {
+		error("No resource names found in the output of --list_resources:\n${output}")
+	}
+	return resourceNames
+}
+
+// Log lines can also go to stdout, so only take the single-word lines after the header.
+@NonCPS
+def parseResourceNames(String output) {
+	def header = "Supported Resource Names:"
+	def headerIndex = output.indexOf(header)
+	if (headerIndex < 0) {
+		return []
+	}
+	return output.substring(headerIndex + header.length())
+		.readLines()
+		.collect { it.trim() }
+		.findAll { it ==~ /[A-Za-z0-9_]+/ }
+}
+
+// The resource to resume insertion from, or an empty string when every resource should be inserted.
+def resumeFromResource() {
+	return params.START_FROM_RESOURCE?.trim() ?: ''
+}
+
+// Returns the resources from startResource to the end of the list, or null if startResource is not in it.
+// Copied into a new list: a subList view is not serializable, which a pipeline's variables must be.
+@NonCPS
+def resourcesStartingFrom(List resourceNames, String startResource) {
+	def startIndex = resourceNames.indexOf(startResource)
+	if (startIndex < 0) {
+		return null
+	}
+	return new ArrayList(resourceNames.subList(startIndex, resourceNames.size()))
+}
+
+// Dumps the graph database to the given file in the workspace. Neo4j is stopped for the dump,
+// and is always started again and waited for, even if the dump fails.
+def backupGraphDatabase(dumpFile) {
+	sh "sudo service neo4j stop"
+	try {
+		sh "sudo neo4j-admin dump --database=graph.db --to=./${dumpFile}"
+	} finally {
+		sh "sudo service neo4j start"
+		waitForNeo4j()
+	}
+}
+
+// Neo4j takes a while to accept connections after it starts; wait until a query succeeds.
+def waitForNeo4j() {
+	withCredentials([usernamePassword(credentialsId: 'neo4jUsernamePassword', passwordVariable: 'neo4jPass', usernameVariable: 'neo4jUser')]){
+		timeout(time: 10, unit: 'MINUTES') {
+			waitUntil {
+				sh(script: 'cypher-shell -u "$neo4jUser" -p "$neo4jPass" "RETURN 1;" > /dev/null 2>&1', returnStatus: true) == 0
+			}
+		}
+	}
 }

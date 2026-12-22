@@ -16,7 +16,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Mocks ReactomeGraphDatabase.getSession for each test, so code that queries the graph database runs without
- * Neo4j. Every query returns one record whose values are MAX_DB_ID, which is what DbIdGenerator reads as the
+ * Neo4j. Every query returns a result of one record (hasNext is true once, then false) whose values are MAX_DB_ID, which is what DbIdGenerator reads as the
  * largest dbId in the database when a new node is created. Writes (run and writeTransaction) do nothing.
  */
 public class MockGraphDatabaseSession implements BeforeEachCallback, AfterEachCallback {
@@ -34,17 +34,21 @@ public class MockGraphDatabaseSession implements BeforeEachCallback, AfterEachCa
         Record record = mock(Record.class);
         when(record.get(anyString())).thenReturn(value);
 
-        Result result = mock(Result.class);
-        when(result.hasNext()).thenReturn(true);
-        when(result.next()).thenReturn(record);
-
         Session session = mock(Session.class);
-        when(session.run(anyString())).thenReturn(result);
+        when(session.run(anyString())).thenAnswer(invocation -> resultOf(record));
 
         MockedStatic<ReactomeGraphDatabase> mockedStatic = mockStatic(ReactomeGraphDatabase.class);
         mockedStatic.when(ReactomeGraphDatabase::getSession).thenReturn(session);
 
         context.getStore(NAMESPACE).put(MOCKED_STATIC, mockedStatic);
+    }
+
+    /** A Result with the one record, so code that loops over a query's results ends after it. */
+    private static Result resultOf(Record record) {
+        Result result = mock(Result.class);
+        when(result.hasNext()).thenReturn(true, false);
+        when(result.next()).thenReturn(record);
+        return result;
     }
 
     @Override

@@ -23,7 +23,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
-                <version>2.22.2</version>
+                <version>3.5.4</version>
             </plugin>
 
             <plugin>
@@ -80,14 +80,6 @@
         </resources>
     </build>
 
-    <repositories>
-        <repository>
-            <id>ossrh</id>
-            <name>Sonatype Snapshots</name>
-            <url>https://oss.sonatype.org/content/repositories/snapshots</url>
-        </repository>
-    </repositories>
-
     <dependencies>
         <dependency>
             <groupId>org.apache.commons</groupId>
@@ -131,25 +123,10 @@
             <version>4.3.6</version>
         </dependency>
 
-        <!-- JUnit 5 dependencies -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter-api</artifactId>
-            <version>5.9.3</version>
-            <scope>test</scope>
-        </dependency>
-
-        <dependency>
-            <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter-engine</artifactId>
-            <version>5.9.3</version>
-            <scope>test</scope>
-        </dependency>
-
-        <dependency>
-            <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter-params</artifactId>
-            <version>5.9.3</version>
+            <artifactId>junit-jupiter</artifactId>
+            <version>5.11.4</version>
             <scope>test</scope>
         </dependency>
 
@@ -160,7 +137,6 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- Mockito with JUnit 5 support -->
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-core</artifactId>
@@ -169,16 +145,12 @@
         </dependency>
 
         <dependency>
-            <groupId>org.mockito</groupId>
-            <artifactId>mockito-junit-jupiter</artifactId>
-            <version>4.11.0</version>
-            <scope>test</scope>
-        </dependency>
-
-        <dependency>
             <groupId>org.reactome.release.verifier</groupId>
             <artifactId>verifier-lib</artifactId>
-            <version>1.0-SNAPSHOT</version>
+            <!-- The release on Maven Central, so a clean machine or CI can build without a
+                 locally installed snapshot. Its code is the 1.0-SNAPSHOT's but for comments;
+                 it brings a newer AWS S3 SDK (2.57.3). -->
+            <version>1.0.0</version>
         </dependency>
     </dependencies>
 </project>
