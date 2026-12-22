@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.MockitoAnnotations;
 import org.reactome.graphnodes.*;
 
@@ -18,6 +19,8 @@ import java.util.stream.Collectors;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 /**
@@ -106,110 +109,47 @@ public class ReferenceCreatorTest {
     }
 
     /**
-     * Tests that duplicate external identifier lines are not written to the CSV file.
-     * This verifies the in-memory Set-based duplicate prevention.
+     * Tests that writeCSV writes an external identifier shared by several source nodes to the identifiers CSV once,
+     * and writes a relationship line for each source node that maps to it.
      */
     @Test
-    public void testNoDuplicateExternalIdentifierLinesWritten() throws IOException, URISyntaxException {
-        IdentifierNode sourceNode = new TestIdentifierNode(1L, "PROTEIN_1");
+    public void writeCSVWritesASharedExternalIdentifierOnceAndARelationshipPerSource()
+        throws IOException, URISyntaxException {
 
+        // ReferenceCreator remembers written lines across instances, so this test's identifier is its own
+        String sharedIdentifier = "SHARED_EXT_ID_" + UUID.randomUUID();
         Map<String, Set<String>> sourceToRefMap = new HashMap<>();
-        // Multiple sources mapping to the same external identifier
-        sourceToRefMap.put("PROTEIN_1", new HashSet<>(Collections.singletonList("SHARED_EXT_ID")));
-        sourceToRefMap.put("PROTEIN_2", new HashSet<>(Collections.singletonList("SHARED_EXT_ID")));
+        sourceToRefMap.put("PROTEIN_1", new HashSet<>(Collections.singletonList(sharedIdentifier)));
+        sourceToRefMap.put("PROTEIN_2", new HashSet<>(Collections.singletonList(sharedIdentifier)));
+        sourceToRefMap.put("PROTEIN_3", new HashSet<>(Collections.singletonList(sharedIdentifier)));
+        List<IdentifierNode> sourceNodes = Arrays.asList(
+            new TestIdentifierNode(1L, "PROTEIN_1"),
+            new TestIdentifierNode(2L, "PROTEIN_2"),
+            new TestIdentifierNode(3L, "PROTEIN_3")
+        );
+        referenceCreator = new TestReferenceCreator(
+            "TestResource", sourceToRefMap, sourceNodes, mockReferenceDatabase, tempDir);
 
-        List<IdentifierNode> sourceNodes = Collections.singletonList(sourceNode);
+        InstanceEdit runEdit = mock(InstanceEdit.class);
+        when(runEdit.getDbId()).thenReturn(999L);
+        try (MockedStatic<InstanceEdit> instanceEdit = mockStatic(InstanceEdit.class)) {
+            instanceEdit.when(InstanceEdit::get).thenReturn(runEdit);
 
-        referenceCreator = new TestReferenceCreator("TestResource", sourceToRefMap, sourceNodes, mockReferenceDatabase);
+            referenceCreator.writeCSV();
+        }
 
-        // Simulate writing the same external identifier multiple times
-        IdentifierNode externalIdentifier = new TestIdentifierNode(200L, "SHARED_EXT_ID");
+        long externalDbId = TestReferenceCreator.externalDbId(sharedIdentifier);
+        List<String> identifierLines = Files.readAllLines(tempDir.resolve("TestResource_Identifiers.csv"));
+        assertThat(identifierLines.size(), is(2));
+        assertThat(identifierLines.get(1), startsWith(externalDbId + ","));
+        assertThat(identifierLines.get(1), containsString("," + sharedIdentifier + ","));
 
-        Path identifierFile = tempDir.resolve("test_identifiers.csv");
-        Files.write(identifierFile, "DbId,DisplayName,SchemaClass,Identifier,ReferenceDbName,URL\n".getBytes());
-
-        // Write the same identifier twice
-        String line1 = referenceCreator.testGetExternalIdentifierLine(externalIdentifier);
-        String line2 = referenceCreator.testGetExternalIdentifierLine(externalIdentifier);
-
-        // Lines should be identical
-        assertThat(line1, is(equalTo(line2)));
-
-        // The in-memory tracking should prevent duplicates
-        assertThat(referenceCreator.testExternalIdentifierLineAlreadyWritten(externalIdentifier), is(false));
-        referenceCreator.testMarkExternalIdentifierLineAsWritten(externalIdentifier);
-        assertThat(referenceCreator.testExternalIdentifierLineAlreadyWritten(externalIdentifier), is(true));
-    }
-
-    /**
-     * Tests that relationship lines are written for each source-to-external mapping,
-     * even when the same external identifier is referenced multiple times.
-     */
-    @Test
-    public void testRelationshipLinesWrittenForEachSourceMapping() throws IOException, URISyntaxException {
-        // Three different source nodes mapping to the same external identifier
-        IdentifierNode source1 = new TestIdentifierNode(1L, "PROTEIN_1");
-        IdentifierNode source2 = new TestIdentifierNode(2L, "PROTEIN_2");
-        IdentifierNode source3 = new TestIdentifierNode(3L, "PROTEIN_3");
-
-        Map<String, Set<String>> sourceToRefMap = new HashMap<>();
-        sourceToRefMap.put("PROTEIN_1", new HashSet<>(Collections.singletonList("SHARED_EXT_ID")));
-        sourceToRefMap.put("PROTEIN_2", new HashSet<>(Collections.singletonList("SHARED_EXT_ID")));
-        sourceToRefMap.put("PROTEIN_3", new HashSet<>(Collections.singletonList("SHARED_EXT_ID")));
-
-        List<IdentifierNode> sourceNodes = Arrays.asList(source1, source2, source3);
-
-        referenceCreator = new TestReferenceCreator("TestResource", sourceToRefMap, sourceNodes, mockReferenceDatabase);
-
-        Path relationshipFile = tempDir.resolve("test_relationships.csv");
-        Files.write(relationshipFile, "SourceDbId,ExternalIdentifierDbId,ReferenceDatabaseDbId,InstanceEditDbId\n".getBytes());
-
-        // Simulate writing relationship lines
-        List<String> relationshipLines = new ArrayList<>();
-        relationshipLines.add("1,200,100,999");
-        relationshipLines.add("2,200,100,999");
-        relationshipLines.add("3,200,100,999");
-
-        Files.write(relationshipFile, relationshipLines, java.nio.file.StandardOpenOption.APPEND);
-
-        List<String> writtenLines = Files.readAllLines(relationshipFile);
-
-        // Should have 4 lines: 1 header + 3 relationship lines
-        assertThat(writtenLines.size(), is(4));
-
-        // All three sources should have relationships to the same external ID
-        assertThat(writtenLines.get(1), containsString("1,200"));
-        assertThat(writtenLines.get(2), containsString("2,200"));
-        assertThat(writtenLines.get(3), containsString("3,200"));
-    }
-
-    /**
-     * Tests that multiple runs don't create duplicate entries when using
-     * the in-memory tracking mechanism.
-     */
-    @Test
-    public void testMultipleRunsPreventDuplicates() throws IOException, URISyntaxException {
-        IdentifierNode sourceNode = new TestIdentifierNode(1L, "PROTEIN_1");
-        IdentifierNode externalId1 = new TestIdentifierNode(200L, "EXT_ID_1");
-        IdentifierNode externalId2 = new TestIdentifierNode(201L, "EXT_ID_2");
-
-        Map<String, Set<String>> sourceToRefMap = new HashMap<>();
-        sourceToRefMap.put("PROTEIN_1", new HashSet<>(Arrays.asList("EXT_ID_1", "EXT_ID_2")));
-
-        List<IdentifierNode> sourceNodes = Collections.singletonList(sourceNode);
-
-        referenceCreator = new TestReferenceCreator("TestResource", sourceToRefMap, sourceNodes, mockReferenceDatabase);
-
-        // First pass - mark as written
-        assertThat(referenceCreator.testExternalIdentifierLineAlreadyWritten(externalId1), is(false));
-        referenceCreator.testMarkExternalIdentifierLineAsWritten(externalId1);
-        assertThat(referenceCreator.testExternalIdentifierLineAlreadyWritten(externalId1), is(true));
-
-        // Second pass - should detect it's already written
-        assertThat(referenceCreator.testExternalIdentifierLineAlreadyWritten(externalId1), is(true));
-
-        // Different ID should not be marked
-        assertThat(referenceCreator.testExternalIdentifierLineAlreadyWritten(externalId2), is(false));
+        List<String> relationshipLines = Files.readAllLines(tempDir.resolve("TestResource_Relationships.csv"));
+        assertThat(relationshipLines.subList(1, relationshipLines.size()), contains(
+            "1," + externalDbId + ",100,999",
+            "2," + externalDbId + ",100,999",
+            "3," + externalDbId + ",100,999"
+        ));
     }
 
     @Test
@@ -277,23 +217,34 @@ public class ReferenceCreatorTest {
     private static class TestReferenceCreator extends ReferenceCreator {
         private List<IdentifierNode> testSourceNodes;
         private ReferenceDatabase testReferenceDatabase;
-        private Set<String> externalIdentifierFileLines = new HashSet<>();
+        private Path csvDirectory;
 
         public TestReferenceCreator(String resourceName,
                                    Map<String, Set<String>> sourceToRefMap,
                                    List<IdentifierNode> sourceNodes,
-                                   ReferenceDatabase referenceDatabase) throws IllegalArgumentException {
+                                   ReferenceDatabase referenceDatabase,
+                                   Path csvDirectory) throws IllegalArgumentException {
             super(resourceName, sourceToRefMap);
             this.testSourceNodes = sourceNodes;
             this.testReferenceDatabase = referenceDatabase;
+            this.csvDirectory = csvDirectory;
+        }
+
+        static long externalDbId(String identifier) {
+            return 200L + identifier.hashCode() % 1000;
         }
 
         @Override
         protected List<? extends IdentifierNode> fetchExternalIdentifiersForSourceIdentifierNode(IdentifierNode sourceNode) {
             Set<String> identifierValues = getIdentifierValues(sourceNode);
             return identifierValues.stream()
-                .map(id -> new TestIdentifierNode(200L + id.hashCode() % 1000, id))
+                .map(id -> new TestIdentifierNode(externalDbId(id), id))
                 .collect(Collectors.toList());
+        }
+
+        @Override
+        Path getReferenceCreatorCSVDirectory() {
+            return csvDirectory;
         }
 
         @Override
@@ -309,19 +260,6 @@ public class ReferenceCreatorTest {
         @Override
         public void readCSV() throws IOException, URISyntaxException {
             // No-op for testing
-        }
-
-        // Expose protected/private methods for testing
-        public String testGetExternalIdentifierLine(IdentifierNode externalIdentifier) {
-            return getExternalIdentifierLine(externalIdentifier);
-        }
-
-        public boolean testExternalIdentifierLineAlreadyWritten(IdentifierNode externalIdentifier) {
-            return externalIdentifierFileLines.contains(getExternalIdentifierLine(externalIdentifier));
-        }
-
-        public void testMarkExternalIdentifierLineAsWritten(IdentifierNode externalIdentifier) {
-            externalIdentifierFileLines.add(getExternalIdentifierLine(externalIdentifier));
         }
     }
 
