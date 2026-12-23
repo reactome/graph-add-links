@@ -15,6 +15,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -54,6 +56,41 @@ public class EnsEMBLBioMartOtherIdentifiersRetrieverTest {
             expectedRows.add(rowFor(searchTerm));
         }
         assertEquals(expectedRows, Files.readAllLines(getLocalFilePath()));
+    }
+
+    @Test
+    public void failedLaterTermLeavesTheExistingFileUntouched() throws IOException {
+        // The first microarray term returns rows, a later one fails: nothing may be saved
+        writePreviousFile(Instant.now().minus(3, ChronoUnit.DAYS));
+        String failingSearchTerm = MICROARRAY_TYPES.get(1);
+        EnsEMBLBioMartOtherIdentifiersRetriever retriever = new EnsEMBLBioMartOtherIdentifiersRetriever(
+            TestDownloadables.createBioMart(
+                "OtherIdentifiers", SPECIES, SEARCH_TERMS, getLocalFileName(SPECIES), this.downloadDirectory
+            )) {
+            @Override
+            protected List<String> getMicroarrayTypesBySpecies() {
+                return MICROARRAY_TYPES;
+            }
+
+            @Override
+            protected List<String> queryBioMart(String bioMartSpeciesName, String searchTerm) throws IOException {
+                queriedSearchTerms.add(searchTerm);
+                if (searchTerm.equals(failingSearchTerm)) {
+                    throw new IOException("EnsEMBL BioMart query " + searchTerm + " failed: Query ERROR");
+                }
+                return Collections.singletonList(rowFor(searchTerm));
+            }
+        };
+
+        assertThrows(IOException.class, retriever::downloadFile);
+
+        assertEquals(Arrays.asList(MICROARRAY_TYPES.get(0), failingSearchTerm), this.queriedSearchTerms);
+        assertEquals(Collections.singletonList(PREVIOUS_ROW), Files.readAllLines(getLocalFilePath()));
+        try (Stream<Path> files = Files.list(getLocalFilePath().getParent())) {
+            List<Path> temporaryFiles = files.filter(path -> path.toString().endsWith(".part"))
+                .collect(Collectors.toList());
+            assertTrue(temporaryFiles.isEmpty(), temporaryFiles.toString());
+        }
     }
 
     @Test
