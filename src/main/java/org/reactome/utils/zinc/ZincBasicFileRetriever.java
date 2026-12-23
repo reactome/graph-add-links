@@ -15,7 +15,8 @@ import java.nio.file.Files;
  * ZINC15 answers requests with a redirect to its CAPTCHA page (/captcha/?next=...). Redirects are therefore not
  * followed, and the download is refused unless the answer is a 200, is not HTML, and starts with the first line
  * of the expected file format. The body is checked before it is written through BasicFileRetriever's
- * writeLocalFile, so a refused download leaves the previous file as it was.
+ * writeLocalFile, so a refused download leaves a previous file in the expected format as it was. A previous file
+ * that is not in the expected format (e.g. a CAPTCHA page saved before this check existed) is removed first.
  *
  * All of this runs inside SingleRetriever.downloadFileIfNeeded, which holds the lock for the local file: the
  * resources that share zinc_uniprot_ortholog.csv never see it half checked.
@@ -55,8 +56,8 @@ public class ZincBasicFileRetriever extends BasicFileRetriever {
         try {
             checkResponse(httpURLConnection);
 
-            // orthologs.csv is about 100 KB: read the whole body (failing if it is cut short), check it, and only
-            // then write it
+            // orthologs.csv is about 100 KB: read the whole body, check it, and only then write it.
+            // transferResponseBody fails on a body cut short only when the server sent a Content-Length
             ByteArrayOutputStream responseBody = new ByteArrayOutputStream();
             transferResponseBody(httpURLConnection, responseBody);
             byte[] content = responseBody.toByteArray();
@@ -75,8 +76,7 @@ public class ZincBasicFileRetriever extends BasicFileRetriever {
         int responseCode = httpURLConnection.getResponseCode();
         if (responseCode != HttpURLConnection.HTTP_OK) {
             throw new IOException("Refusing download of " + getDownloadName() + ": HTTP " + responseCode +
-                describeRedirect(httpURLConnection) + ". ZINC15 redirects requests to a CAPTCHA page, which " +
-                "cannot be passed automatically.");
+                describeRedirect(httpURLConnection) + explainCaptchaRedirect(httpURLConnection));
         }
 
         String contentType = httpURLConnection.getContentType();
@@ -88,6 +88,15 @@ public class ZincBasicFileRetriever extends BasicFileRetriever {
 
     private String getDownloadName() {
         return getDownloadable().getLocalFileName() + " from ZINC15";
+    }
+
+    /**
+     * Explains a redirect to ZINC15's CAPTCHA page; empty for any other answer.
+     */
+    static String explainCaptchaRedirect(HttpURLConnection httpURLConnection) {
+        String location = httpURLConnection.getHeaderField("Location");
+        return location != null && location.contains("/captcha") ?
+            ". ZINC15 redirects requests to a CAPTCHA page, which cannot be passed automatically" : "";
     }
 
     /**

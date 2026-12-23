@@ -59,6 +59,68 @@ public class ZincFileProcessorHelperTest {
     }
 
     @Test
+    public void predictionsListingWithRowsHasContent() throws IOException {
+        answerWith(200, "text/csv; charset=utf-8", "gene_name,zinc_id,pvalue,maxtc\r\nHSD3B1,ZINC000000001974,53,38\r\n");
+
+        assertTrue(ZincFileProcessorHelper.urlHasContent(listingURL()));
+    }
+
+    @Test
+    public void pageServedAsPlainTextStopsProcessing() {
+        // Several lines, so it would count as content if only HTML were refused
+        answerWith(200, "text/plain", ZincTestFiles.CAPTCHA_REDIRECT_PAGE);
+
+        assertThrows(IllegalStateException.class, () -> ZincFileProcessorHelper.urlHasContent(listingURL()));
+    }
+
+    @Test
+    public void pageServedAsCSVStopsProcessing() {
+        answerWith(200, "text/csv", ZincTestFiles.CAPTCHA_PAGE);
+
+        assertThrows(IllegalStateException.class, () -> ZincFileProcessorHelper.urlHasContent(listingURL()));
+    }
+
+    @Test
+    public void captchaDuringProcessingStopsIt(@TempDir Path tempDir) throws IOException {
+        Path orthologsFile = Files.write(
+            tempDir.resolve("zinc_uniprot_ortholog.csv"), ZincTestFiles.ORTHOLOGS_CSV.getBytes(StandardCharsets.UTF_8)
+        );
+        answerWith(302, "text/html; charset=utf-8", ZincTestFiles.CAPTCHA_REDIRECT_PAGE);
+
+        ZincFileProcessorHelper helper = new ZincFileProcessorHelper("ZincFDAApproved", orthologsFile, accessURLTemplate());
+
+        assertThrows(IllegalStateException.class, helper::getSourceToResourceIdentifiers);
+    }
+
+    @Test
+    public void listingsWithContentAreLinked(@TempDir Path tempDir) throws IOException {
+        Path orthologsFile = Files.write(
+            tempDir.resolve("zinc_uniprot_ortholog.csv"), ZincTestFiles.ORTHOLOGS_CSV.getBytes(StandardCharsets.UTF_8)
+        );
+        answerWith(200, "text/csv; charset=utf-8", ZincTestFiles.SUBSTANCES_CSV);
+
+        ZincFileProcessorHelper helper = new ZincFileProcessorHelper("ZincFDAApproved", orthologsFile, accessURLTemplate());
+
+        assertTrue(helper.getSourceToResourceIdentifiers().get("O43451").contains("MGA_HUMAN"));
+    }
+
+    @Test
+    public void emptyListingHasNoContent() throws IOException {
+        answerWith(200, "text/csv; charset=utf-8", "");
+
+        assertFalse(ZincFileProcessorHelper.urlHasContent(listingURL()));
+    }
+
+    @Test
+    public void headerVariationsStillHaveAZincIdColumn() {
+        assertTrue(ZincFileProcessorHelper.hasZincIdColumn("zinc_id,smiles"));
+        assertTrue(ZincFileProcessorHelper.hasZincIdColumn("\uFEFFzinc_id,smiles"));
+        assertTrue(ZincFileProcessorHelper.hasZincIdColumn("gene_name, \"ZINC_ID\",pvalue"));
+        assertFalse(ZincFileProcessorHelper.hasZincIdColumn("<!DOCTYPE html>"));
+        assertFalse(ZincFileProcessorHelper.hasZincIdColumn("zinc_identifier,smiles"));
+    }
+
+    @Test
     public void listingWithOnlyHeaderHasNoContent() throws IOException {
         answerWith(200, "text/csv; charset=utf-8", "zinc_id,smiles\r\n");
 
@@ -74,7 +136,8 @@ public class ZincFileProcessorHelperTest {
 
     @Test
     public void htmlPageStopsProcessing() {
-        answerWith(200, "text/html; charset=utf-8", ZincTestFiles.CAPTCHA_PAGE);
+        // A body that would pass the header check: the content type alone must refuse it
+        answerWith(200, "text/html; charset=utf-8", ZincTestFiles.SUBSTANCES_CSV);
 
         assertThrows(IllegalStateException.class, () -> ZincFileProcessorHelper.urlHasContent(listingURL()));
     }
@@ -120,6 +183,11 @@ public class ZincFileProcessorHelperTest {
         this.responseStatus = status;
         this.responseContentType = contentType;
         this.responseBody = body;
+    }
+
+    private String accessURLTemplate() {
+        return "http://127.0.0.1:" + this.httpServer.getAddress().getPort() +
+            "/orthologs/###ID###/substances/subsets/fda/";
     }
 
     private URL listingURL() throws IOException {

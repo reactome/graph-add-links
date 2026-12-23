@@ -11,10 +11,12 @@ import java.io.IOException;
  */
 public class ZincSingleFileRetriever implements Retriever {
     private final DownloadInfo downloadInfo;
+    private final ZincFileFormat fileFormat;
     private final ZincBasicFileRetriever zincBasicFileRetriever;
 
     public ZincSingleFileRetriever(String resourceName, ZincFileFormat fileFormat) {
         this.downloadInfo = new DownloadInfo(resourceName);
+        this.fileFormat = fileFormat;
         this.zincBasicFileRetriever =
             new ZincBasicFileRetriever(getDownloadInfo().getDownloadables().get(0), fileFormat);
     }
@@ -22,6 +24,10 @@ public class ZincSingleFileRetriever implements Retriever {
     @Override
     public void downloadFiles() throws IOException {
         this.zincBasicFileRetriever.downloadFileIfNeeded();
+    }
+
+    ZincFileFormat getFileFormat() {
+        return this.fileFormat;
     }
 
     @Override

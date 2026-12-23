@@ -8,8 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Predicate;
-
-import static org.reactome.utils.UniProtUtils.isValidUniProtId;
+import java.util.regex.Pattern;
 
 /**
  * The formats of the files downloaded from ZINC15, recognized by their first line.
@@ -32,7 +31,9 @@ public enum ZincFileFormat {
      */
     ORTHOLOG_UNIPROT_LIST(
         "a UniProt accession on its first line",
-        firstLine -> isValidUniProtId(firstLine)
+        // UniProtUtils.isValidUniProtId also accepts a line that only starts or ends with an accession
+        // (e.g. "O43451,MGA_HUMAN"), so the whole line must be one accession: the same pattern, anchored at both ends
+        firstLine -> Patterns.UNIPROT_ACCESSION.matcher(firstLine).matches()
     );
 
     private final String description;
@@ -77,6 +78,13 @@ public enum ZincFileFormat {
             throw new IOException(filePath + " is not a ZINC15 file with " + getDescription() +
                 " (it may be an error or CAPTCHA page saved by an earlier download): not processing it");
         }
+    }
+
+    // A holder class, since enum constants cannot refer to the enum's own static fields
+    private static final class Patterns {
+        // From https://www.uniprot.org/help/accession_numbers
+        static final Pattern UNIPROT_ACCESSION =
+            Pattern.compile("[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2}");
     }
 
     private boolean matches(BufferedReader reader) throws IOException {

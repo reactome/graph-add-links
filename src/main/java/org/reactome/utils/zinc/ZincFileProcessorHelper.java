@@ -28,13 +28,27 @@ public class ZincFileProcessorHelper {
     private static final int UNIPROT_IDENTIFIER_INDEX = 2;
     private static final int ONE_MINUTE_IN_MILLISECONDS = 60 * 1000;
 
+    // Every per-ortholog listing has a zinc_id column (e.g. "zinc_id,smiles" for substances,
+    // "gene_name,zinc_id,pvalue,maxtc" for predictions)
+    private static final String LISTING_ZINC_ID_COLUMN = "zinc_id";
+
     private String zincReferenceName;
     private Map<String, Set<String>> uniProtToResourceIdentifiers;
     private Path filePath;
+    private String accessURLTemplate;
 
     private ZincFileProcessorHelper(String zincReferenceName, Path filePath) {
         this.zincReferenceName = zincReferenceName;
         this.filePath = filePath;
+    }
+
+    /**
+     * For tests: checks listings at accessURLTemplate (with ###ID### for the ortholog name) instead of the
+     * resource's configured accessURL.
+     */
+    ZincFileProcessorHelper(String zincReferenceName, Path filePath, String accessURLTemplate) {
+        this(zincReferenceName, filePath);
+        this.accessURLTemplate = accessURLTemplate;
     }
 
     public static ZincFileProcessorHelper get(String zincReferenceName, Path filePath) {
@@ -65,9 +79,7 @@ public class ZincFileProcessorHelper {
     }
 
     public boolean zincURLHasContent(String zincId) {
-        String accessURL = ResourceJSONParser.getResourceJSONObject(getZincReferenceName())
-            .getJSONObject("referenceDatabase").getString("accessURL");
-        accessURL = accessURL.replace("###ID###", zincId).replaceFirst("/$", ".csv");
+        String accessURL = getAccessURLTemplate().replace("###ID###", zincId).replaceFirst("/$", ".csv");
         try {
             return urlHasContent(new URL(accessURL));
         } catch (IOException e) {
@@ -79,9 +91,12 @@ public class ZincFileProcessorHelper {
     /**
      * Checks whether a ZINC15 CSV listing has at least one row after its header.
      *
-     * @throws IllegalStateException if ZINC15 answers with a redirect (to its CAPTCHA page) or with HTML: then
-     * every identifier would be wrongly kept or dropped, so processing stops rather than guess
-     * @throws IOException for any other failure (e.g. a 404), treated by the caller as no content
+     * @throws IllegalStateException if ZINC15 answers with a redirect (e.g. to its CAPTCHA page), or with anything
+     * but a CSV listing with a zinc_id column: then every identifier would be wrongly kept or dropped, so processing
+     * stops rather than guess
+     * @throws IOException for any other failure: another status (e.g. 404 or 503), a timeout or a refused
+     * connection. As before this check, the caller logs it and counts the ortholog as having no content, so a
+     * ZINC15 outage drops links (logged per ortholog) rather than stopping the run
      */
     static boolean urlHasContent(URL url) throws IOException {
         HttpURLConnection httpURLConnection = (HttpURLConnection) url.openConnection();
@@ -94,7 +109,7 @@ public class ZincFileProcessorHelper {
             if (responseCode >= 300 && responseCode < 400) {
                 throw new IllegalStateException("ZINC15 answered " + url.getHost() + url.getPath() + " with HTTP " +
                     responseCode + ZincBasicFileRetriever.describeRedirect(httpURLConnection) +
-                    ": it redirects requests to a CAPTCHA page, which cannot be passed automatically");
+                    ZincBasicFileRetriever.explainCaptchaRedirect(httpURLConnection));
             }
             if (responseCode != HttpURLConnection.HTTP_OK) {
                 throw new IOException("HTTP " + responseCode);
@@ -103,10 +118,21 @@ public class ZincFileProcessorHelper {
             String contentType = httpURLConnection.getContentType();
             if (contentType != null && contentType.toLowerCase().contains("html")) {
                 throw new IllegalStateException("ZINC15 answered " + url.getHost() + url.getPath() + " with " +
-                    contentType + " (an error or CAPTCHA page) instead of a CSV file");
+                    contentType + " (an error or CAPTCHA page) instead of a CSV listing");
             }
 
-            return getLines(httpURLConnection).size() > 1;
+            List<String> lines = getLines(httpURLConnection);
+            if (lines.isEmpty()) {
+                // What ZINC15 sends for a listing with no rows is not known (archived listings all have rows), so an
+                // empty body counts as no content, as before this check; an error or CAPTCHA page is never empty
+                return false;
+            }
+            if (!hasZincIdColumn(lines.get(0))) {
+                throw new IllegalStateException("ZINC15 answered " + url.getHost() + url.getPath() +
+                    " with something other than a CSV listing with a " + LISTING_ZINC_ID_COLUMN + " column");
+            }
+
+            return lines.size() > 1;
         } finally {
             httpURLConnection.disconnect();
         }
@@ -114,6 +140,19 @@ public class ZincFileProcessorHelper {
 
     private Path getFilePath() {
         return this.filePath;
+    }
+
+    /**
+     * Allows for a byte order mark, spaces, quotes and case in the header, none of which ZINC15 is known to send:
+     * refusing a real listing over them would stop the run.
+     */
+    static boolean hasZincIdColumn(String headerLine) {
+        for (String column : headerLine.replace("\uFEFF", "").split(",")) {
+            if (column.trim().replace("\"", "").equalsIgnoreCase(LISTING_ZINC_ID_COLUMN)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<String> getLines(HttpURLConnection httpURLConnection) throws IOException {
@@ -128,6 +167,14 @@ public class ZincFileProcessorHelper {
             }
         }
         return urlContentLines;
+    }
+
+    private String getAccessURLTemplate() {
+        if (this.accessURLTemplate != null) {
+            return this.accessURLTemplate;
+        }
+        return ResourceJSONParser.getResourceJSONObject(getZincReferenceName())
+            .getJSONObject("referenceDatabase").getString("accessURL");
     }
 
     private String getZincReferenceName() {

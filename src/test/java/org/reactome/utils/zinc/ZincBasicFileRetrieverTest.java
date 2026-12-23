@@ -83,9 +83,21 @@ public class ZincBasicFileRetrieverTest {
         assertTrue(exception.getMessage().contains("HTTP 302"), exception.getMessage());
         assertTrue(exception.getMessage().contains("/captcha/"), exception.getMessage());
         assertFalse(exception.getMessage().contains("next="), "Query string of the redirect is left out");
+        assertTrue(exception.getMessage().contains("CAPTCHA"), exception.getMessage());
         assertEquals(1, this.requestCount.get(), "Redirect is not followed");
         assertEquals(PREVIOUS_FILE_CONTENT, readLocalFile());
         assertEquals(Collections.singletonList(LOCAL_FILE_NAME), TestDownloadables.listFileNames(this.downloadDirectory));
+    }
+
+    @Test
+    public void otherRedirectIsRefusedWithoutBlamingCaptcha() throws IOException {
+        answerWith(301, "text/html", "Moved");
+        this.responseLocation = baseURL() + "maintenance/";
+
+        IOException exception = assertThrows(IOException.class, () -> newRetriever().downloadFile());
+
+        assertTrue(exception.getMessage().contains("HTTP 301"), exception.getMessage());
+        assertFalse(exception.getMessage().contains("CAPTCHA"), exception.getMessage());
     }
 
     @Test
@@ -107,6 +119,7 @@ public class ZincBasicFileRetrieverTest {
         IOException exception = assertThrows(IOException.class, () -> newRetriever().downloadFile());
 
         assertTrue(exception.getMessage().contains("HTTP 503"), exception.getMessage());
+        assertFalse(exception.getMessage().contains("CAPTCHA"), "Only a redirect to the CAPTCHA blames it");
         assertEquals(PREVIOUS_FILE_CONTENT, readLocalFile());
     }
 

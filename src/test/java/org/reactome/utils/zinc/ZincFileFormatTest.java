@@ -48,6 +48,17 @@ public class ZincFileFormatTest {
     }
 
     @Test
+    public void uniProtListRefusesLineThatOnlyStartsOrEndsWithAnAccession() {
+        // Lines UniProtUtils.isValidUniProtId accepts on its own
+        assertFalse(ZincFileFormat.ORTHOLOG_UNIPROT_LIST.matches(bytes("O43451,MGA_HUMAN\r\n")));
+        assertFalse(ZincFileFormat.ORTHOLOG_UNIPROT_LIST.matches(bytes("P12345 Internal Server Error\n")));
+        assertFalse(ZincFileFormat.ORTHOLOG_UNIPROT_LIST.matches(bytes("Error code A0A023\n")));
+        assertFalse(ZincFileFormat.ORTHOLOG_UNIPROT_LIST.matches(bytes("O43451ABCD\n")));
+        assertFalse(ZincFileFormat.ORTHOLOG_UNIPROT_LIST.matches(bytes("XXXXA0A023\n")));
+        assertTrue(ZincFileFormat.ORTHOLOG_UNIPROT_LIST.matches(bytes("A0A023GPI8\n")));
+    }
+
+    @Test
     public void checkFileRefusesMissingAndInvalidFiles(@TempDir Path tempDir) throws IOException {
         Path validFile = Files.write(tempDir.resolve("valid.csv"), bytes(ZincTestFiles.ORTHOLOGS_CSV));
         Path captchaFile = Files.write(tempDir.resolve("captcha.csv"), bytes(ZincTestFiles.CAPTCHA_REDIRECT_PAGE));
