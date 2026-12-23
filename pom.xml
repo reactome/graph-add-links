@@ -90,7 +90,9 @@
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-compress</artifactId>
-            <version>1.26.0</version>
+            <!-- 1.26.0 needs commons-codec for TarArchiveOutputStream but does not declare it;
+                 it only worked while the verifier-lib snapshot brought commons-codec along. -->
+            <version>1.28.0</version>
         </dependency>
 
         <dependency>
