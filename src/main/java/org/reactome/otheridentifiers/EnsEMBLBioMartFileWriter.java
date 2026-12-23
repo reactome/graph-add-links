@@ -98,31 +98,38 @@ public class EnsEMBLBioMartFileWriter implements Closeable {
 
     /**
      * Removes the temporary file unless save() moved it into place, whatever closing it threw. If both closing the
-     * temporary file and removing it fail, the first failure is thrown with the second added as suppressed.
+     * temporary file and removing it fail, the closing failure is thrown with the removal failure added as
+     * suppressed.
      */
     @Override
     public void close() throws IOException {
-        IOException closeFailure = null;
+        Throwable closeFailure = null;
         try {
             this.temporaryFileWriter.close();
-        } catch (IOException e) {
+        } catch (Throwable e) {
             closeFailure = e;
-        } finally {
-            if (!this.saved) {
-                try {
-                    Files.deleteIfExists(this.temporaryFilePath);
-                } catch (IOException e) {
-                    if (closeFailure == null) {
-                        closeFailure = e;
-                    } else {
-                        closeFailure.addSuppressed(e);
-                    }
+        }
+
+        if (!this.saved) {
+            try {
+                Files.deleteIfExists(this.temporaryFilePath);
+            } catch (IOException e) {
+                if (closeFailure == null) {
+                    throw e;
                 }
+                closeFailure.addSuppressed(e);
             }
         }
 
-        if (closeFailure != null) {
-            throw closeFailure;
+        // Closing a BufferedWriter throws only an IOException, a RuntimeException or an Error
+        if (closeFailure instanceof IOException) {
+            throw (IOException) closeFailure;
+        }
+        if (closeFailure instanceof RuntimeException) {
+            throw (RuntimeException) closeFailure;
+        }
+        if (closeFailure instanceof Error) {
+            throw (Error) closeFailure;
         }
     }
 }
