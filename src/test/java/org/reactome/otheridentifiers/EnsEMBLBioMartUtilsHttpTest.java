@@ -7,11 +7,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.reactome.retrievers.ConnectTimeoutException;
+import org.reactome.retrievers.HttpStatusException;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.URLDecoder;
@@ -190,9 +193,19 @@ public class EnsEMBLBioMartUtilsHttpTest {
 
     @Test
     public void errorStatusIsReportedWithStatusAndUrl() {
-        RuntimeException e = assertThrows(RuntimeException.class, () -> get("/missing"));
+        HttpStatusException e = assertThrows(HttpStatusException.class, () -> get("/missing"));
         assertTrue(e.getMessage().contains("HTTP 404"), e.getMessage());
         assertTrue(e.getMessage().contains("/missing"), e.getMessage());
+        assertEquals(404, e.getStatusCode());
+    }
+
+    @Test
+    public void serviceUnavailableStatusIsReportedWithItsStatus() {
+        server.createContext("/unavailable", exchange -> respond(exchange, 503, "Service Unavailable\n"));
+
+        HttpStatusException e = assertThrows(HttpStatusException.class, () -> get("/unavailable"));
+        assertEquals(503, e.getStatusCode());
+        assertTrue(e.meansServiceUnavailable());
     }
 
     @Test
@@ -205,10 +218,12 @@ public class EnsEMBLBioMartUtilsHttpTest {
 
     @Test
     public void timesOutWaitingForResponse() {
-        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () ->
-            assertThrows(SocketTimeoutException.class,
-                () -> getWithReadTimeout("/stall-before-response", SHORT_READ_TIMEOUT_MILLISECONDS))
-        );
+        // The server accepted the connection, so this is not a connect timeout: one slow query is not an outage
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> {
+            SocketTimeoutException e = assertThrows(SocketTimeoutException.class,
+                () -> getWithReadTimeout("/stall-before-response", SHORT_READ_TIMEOUT_MILLISECONDS));
+            assertFalse(e instanceof ConnectTimeoutException, e.toString());
+        });
     }
 
     @Test
@@ -217,6 +232,22 @@ public class EnsEMBLBioMartUtilsHttpTest {
             assertThrows(SocketTimeoutException.class,
                 () -> getWithReadTimeout("/stall-mid-body", SHORT_READ_TIMEOUT_MILLISECONDS))
         );
+    }
+
+    @Test
+    public void stalledConnectionIsAConnectTimeout() throws IOException {
+        // A server that accepts the TCP connection but never answers the TLS handshake: the connection is never
+        // established, so this is a connect timeout, which stops a resource's remaining downloads, not a read timeout
+        // waiting for one slow query's answer. The handshake is bounded by the read timeout.
+        try (ServerSocket silentServer = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            URL url = new URL("https://" + silentServer.getInetAddress().getHostAddress() + ":" +
+                silentServer.getLocalPort() + "/martservice");
+
+            assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () ->
+                assertThrows(ConnectTimeoutException.class, () -> EnsEMBLBioMartUtils.getContentFromURL(
+                    url, CONNECT_TIMEOUT_MILLISECONDS, SHORT_READ_TIMEOUT_MILLISECONDS))
+            );
+        }
     }
 
     @Test
