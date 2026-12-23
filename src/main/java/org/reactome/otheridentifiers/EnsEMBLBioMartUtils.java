@@ -1,16 +1,17 @@
 package org.reactome.otheridentifiers;
 
+import org.reactome.retrievers.ConnectTimeoutException;
+import org.reactome.retrievers.HttpStatusException;
 import org.reactome.utils.ConfigParser;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.URLEncoder;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -31,15 +32,15 @@ public class EnsEMBLBioMartUtils {
     }
 
     /**
-     * Queries the BioMart service at baseBioMartURL and returns the result rows, refusing a Query ERROR or an
-     * incomplete response (see getCompletedQueryResults). Tests call it with a local server's URL.
+     * Queries the BioMart service at baseBioMartURL and returns the result rows that have an identifier, refusing a
+     * Query ERROR or an incomplete response (see getCompletedQueryResults). Tests call it with a local server's URL.
      *
      * @param baseBioMartURL BioMart martservice URL, ending in "?"
      * @param bioMartSpeciesName EnsEMBL BioMart species name (dataset name without the "_gene_ensembl" suffix)
      * @param searchTerm BioMart attribute to retrieve with the gene, transcript and peptide identifiers
      * @param connectTimeoutMilliseconds Time allowed to open each connection
      * @param readTimeoutMilliseconds Time allowed to wait for data
-     * @return Result rows, without the completion stamp
+     * @return Result rows whose search term column is not empty, without the completion stamp
      * @throws IOException if the query fails, reports an error or is not complete
      */
     static List<String> queryBioMart(String baseBioMartURL, String bioMartSpeciesName, String searchTerm,
@@ -47,60 +48,59 @@ public class EnsEMBLBioMartUtils {
         throws IOException {
 
         String bioMartQuery = URLEncoder.encode(getBioMartQuery(bioMartSpeciesName, searchTerm), "UTF-8");
-        List<String> response = getContentFromURL(
-            new URL(baseBioMartURL + "query=" + bioMartQuery), connectTimeoutMilliseconds, readTimeoutMilliseconds
+        String queryDescription = bioMartSpeciesName + "_gene_ensembl/" + searchTerm;
+        return readFromURL(
+            new URL(baseBioMartURL + "query=" + bioMartQuery), connectTimeoutMilliseconds, readTimeoutMilliseconds,
+            reader -> getCompletedQueryResults(reader, queryDescription)
         );
-        return getCompletedQueryResults(response, bioMartSpeciesName + "_gene_ensembl/" + searchTerm);
     }
 
     /**
-     * Checks a BioMart query response and returns its result rows without the completion stamp.
+     * Reads a BioMart query response, checks it and returns its result rows that have an identifier.
      *
      * BioMart reports query errors as text in an HTTP 200 response (e.g. "Query ERROR: ... Dataset ... NOT FOUND"),
      * and a query sent with completionStamp="1" ends a complete answer with a "[success]" line. A response with
      * a Query ERROR line, or without that final stamp (an error or a truncated download), is refused.
      *
-     * @param response Lines of the BioMart query response
+     * The response is checked and filtered line by line as it is read, so the rows without an identifier (most rows
+     * of a microarray response) are never held in memory. The checks see every line, before the filter.
+     *
+     * @param response Reader of the BioMart query response
      * @param queryDescription Description of the query (dataset and attribute) for error messages
-     * @return The response lines before the "[success]" stamp
-     * @throws IOException if the response reports an error or is not complete
+     * @return The response rows with an identifier; the "[success]" stamp has none
+     * @throws IOException if the response reports an error, is not complete or can not be read
      */
-    static List<String> getCompletedQueryResults(List<String> response, String queryDescription)
+    static List<String> getCompletedQueryResults(BufferedReader response, String queryDescription)
         throws IOException {
 
-        for (String line : response) {
+        List<String> rowsWithIdentifier = new ArrayList<>();
+        String lastNonBlankLine = null;
+        int lineCount = 0;
+        String line;
+        while ((line = response.readLine()) != null) {
+            lineCount++;
             if (line.trim().startsWith(BIOMART_QUERY_ERROR_PREFIX)) {
                 throw new IOException("EnsEMBL BioMart query " + queryDescription + " failed: " + line.trim());
             }
+            if (!line.trim().isEmpty()) {
+                lastNonBlankLine = line;
+            }
+            if (hasIdentifier(line)) {
+                rowsWithIdentifier.add(line);
+            }
         }
 
-        int lastLineIndex = response.size() - 1;
-        while (lastLineIndex >= 0 && response.get(lastLineIndex).trim().isEmpty()) {
-            lastLineIndex--;
-        }
-        if (lastLineIndex < 0 || !response.get(lastLineIndex).trim().equals(BIOMART_COMPLETION_STAMP)) {
+        if (lastNonBlankLine == null || !lastNonBlankLine.trim().equals(BIOMART_COMPLETION_STAMP)) {
             throw new IOException(
-                "EnsEMBL BioMart query " + queryDescription + " is incomplete: the response (" + response.size() +
+                "EnsEMBL BioMart query " + queryDescription + " is incomplete: the response (" + lineCount +
                 " lines) does not end with " + BIOMART_COMPLETION_STAMP
             );
         }
-        return new ArrayList<>(response.subList(0, lastLineIndex));
+        return rowsWithIdentifier;
     }
 
     private static final String BIOMART_QUERY_ERROR_PREFIX = "Query ERROR";
     private static final String BIOMART_COMPLETION_STAMP = "[success]";
-
-    public static void saveFile(Path filePath, List<String> fileContent) throws IOException {
-        for (String fileContentLine : fileContent) {
-            if (hasIdentifier(fileContentLine)) {
-                Files.write(
-                    filePath,
-                    fileContentLine.concat(System.lineSeparator()).getBytes(),
-                    StandardOpenOption.CREATE, StandardOpenOption.APPEND
-                );
-            }
-        }
-    }
 
     public static List<String> getBioMartSpeciesNames() {
         return new ArrayList<>(BIOMART_SPECIES_NAME_TO_REACTOME_SPECIES_NAME.keySet());
@@ -164,25 +164,44 @@ public class EnsEMBLBioMartUtils {
     static List<String> getContentFromURL(URL url, int connectTimeoutMilliseconds, int readTimeoutMilliseconds)
         throws IOException {
 
+        return readFromURL(url, connectTimeoutMilliseconds, readTimeoutMilliseconds, bufferedReader -> {
+            List<String> urlContent = new ArrayList<>();
+            String line;
+            while ((line = bufferedReader.readLine()) != null) {
+                urlContent.add(line);
+            }
+            return urlContent;
+        });
+    }
+
+    private interface ContentReader<T> {
+        T read(BufferedReader bufferedReader) throws IOException;
+    }
+
+    /**
+     * Opens the url, following redirects, and returns what contentReader reads from its content.
+     *
+     * @throws java.net.SocketTimeoutException if a connection or read takes longer than allowed
+     * @throws IOException if the content cannot be read
+     */
+    private static <T> T readFromURL(URL url, int connectTimeoutMilliseconds, int readTimeoutMilliseconds,
+                                     ContentReader<T> contentReader) throws IOException {
+
         HttpURLConnection httpURLConnection =
             openFollowingRedirects(url, connectTimeoutMilliseconds, readTimeoutMilliseconds);
         try {
             int responseCode = httpURLConnection.getResponseCode();
             if (responseCode != HttpURLConnection.HTTP_OK) {
-                throw new RuntimeException(
-                    "Unable to connect to url " + httpURLConnection.getURL() + " (HTTP " + responseCode + ")"
+                throw new HttpStatusException(
+                    "Unable to connect to url " + httpURLConnection.getURL() + " (HTTP " + responseCode + ")",
+                    responseCode
                 );
             }
 
-            List<String> urlContent = new ArrayList<>();
             try (BufferedReader bufferedReader =
                      new BufferedReader(new InputStreamReader(httpURLConnection.getInputStream()))) {
-                String line;
-                while ((line = bufferedReader.readLine()) != null) {
-                    urlContent.add(line);
-                }
+                return contentReader.read(bufferedReader);
             }
-            return urlContent;
         } finally {
             httpURLConnection.disconnect();
         }
@@ -205,6 +224,14 @@ public class EnsEMBLBioMartUtils {
                 httpURLConnection.setInstanceFollowRedirects(false);
                 httpURLConnection.setConnectTimeout(connectTimeoutMilliseconds);
                 httpURLConnection.setReadTimeout(readTimeoutMilliseconds);
+                // Connected as its own step so a timeout here, the server not accepting the connection or, for HTTPS,
+                // not completing the TLS handshake, can be told apart from one waiting for the answer, which can be
+                // one slow, large query. Do not remove: stalledConnectionIsAConnectTimeout depends on it.
+                try {
+                    httpURLConnection.connect();
+                } catch (SocketTimeoutException e) {
+                    throw new ConnectTimeoutException("Timed out connecting to url " + currentURL, e);
+                }
                 responseCode = httpURLConnection.getResponseCode();
                 location = httpURLConnection.getHeaderField("Location");
             } catch (IOException | RuntimeException e) {

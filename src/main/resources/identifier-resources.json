@@ -682,7 +682,7 @@
                 },
                 {
                     "type": "biomart",
-                    "searchTerms": ["uniprotswissprot","uniprotsptrembl"],
+                    "searchTerms": ["uniprotswissprot"],
                     "species": "scerevisiae",
                     "localName": "biomart/scerevisiae_uniprot"
                 },
@@ -767,7 +767,7 @@
                 },
                 {
                     "type": "biomart",
-                    "searchTerms": ["uniprotswissprot","uniprotsptrembl"],
+                    "searchTerms": ["uniprotswissprot"],
                     "species": "scerevisiae",
                     "localName": "biomart/scerevisiae_uniprot"
                 },
@@ -852,7 +852,7 @@
                 },
                 {
                     "type": "biomart",
-                    "searchTerms": ["uniprotswissprot","uniprotsptrembl"],
+                    "searchTerms": ["uniprotswissprot"],
                     "species": "scerevisiae",
                     "localName": "biomart/scerevisiae_uniprot"
                 },
@@ -1009,7 +1009,7 @@
                 },
                 {
                     "type": "biomart",
-                    "searchTerms": ["uniprotswissprot","uniprotsptrembl"],
+                    "searchTerms": ["uniprotswissprot"],
                     "species": "scerevisiae",
                     "localName": "biomart/scerevisiae_uniprot"
                 },
