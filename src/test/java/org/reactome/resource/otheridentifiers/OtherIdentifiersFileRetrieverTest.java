@@ -2,11 +2,13 @@ package org.reactome.resource.otheridentifiers;
 
 import org.junit.jupiter.api.Test;
 import org.reactome.DownloadInfo;
+import org.reactome.retrievers.DownloadFailures;
 import org.reactome.retrievers.Retriever;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -36,6 +38,20 @@ public class OtherIdentifiersFileRetrieverTest {
     }
 
     @Test
+    public void otherIdentifierFilesAreNotTriedWhenTheServiceIsUnavailable() {
+        // The UniProt files stopped early because BioMart looked unavailable: the other identifier files would only
+        // time out too
+        OtherIdentifiersFileRetriever retriever = new OtherIdentifiersFileRetriever(
+            new DownloadInfo("OtherIdentifiers"),
+            getPart("uniprot", new DownloadFailures.ServiceUnavailableException("1 of 1 downloads failed")),
+            getPart("other identifiers", null)
+        );
+
+        assertThrows(DownloadFailures.ServiceUnavailableException.class, retriever::downloadFiles);
+        assertEquals(Collections.singletonList("uniprot"), this.downloadedParts);
+    }
+
+    @Test
     public void bothPartsSucceeding() throws IOException {
         new OtherIdentifiersFileRetriever(
             new DownloadInfo("OtherIdentifiers"), getPart("uniprot", null), getPart("other identifiers", null)
@@ -44,13 +60,16 @@ public class OtherIdentifiersFileRetrieverTest {
         assertEquals(Arrays.asList("uniprot", "other identifiers"), this.downloadedParts);
     }
 
-    private Retriever getPart(String name, RuntimeException failure) {
+    private Retriever getPart(String name, Exception failure) {
         return new Retriever() {
             @Override
-            public void downloadFiles() {
+            public void downloadFiles() throws IOException {
                 downloadedParts.add(name);
+                if (failure instanceof IOException) {
+                    throw (IOException) failure;
+                }
                 if (failure != null) {
-                    throw failure;
+                    throw (RuntimeException) failure;
                 }
             }
 
