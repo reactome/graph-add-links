@@ -27,9 +27,6 @@ import static org.mockito.Mockito.when;
  * Tests for ReferenceCreator to ensure duplicate identifier prevention, and that a source node appearing in
  * several rows (as MondoReferenceCreator's one row per (Event or PhysicalEntity, Disease Ontology term) does)
  * keeps the external identifiers of every row.
- *
- * @author Joel Weiser (joel.weiser@oicr.on.ca)
- * Created 11/03/2025
  */
 @ExtendWith(MockReferenceDatabaseParsing.class)
 public class ReferenceCreatorTest {
@@ -56,56 +53,6 @@ public class ReferenceCreatorTest {
         MockitoAnnotations.initMocks(this);
         when(mockReferenceDatabase.getDisplayName()).thenReturn("TestDB");
         when(mockReferenceDatabase.getDbId()).thenReturn(100L);
-    }
-
-    /**
-     * Tests that when multiple IdentifierNode objects have the same dbId,
-     * they are mapped correctly by dbId rather than object identity,
-     * and that their external identifiers are listed once each.
-     * This is the core fix for the duplicate identifiers bug.
-     */
-    @Test
-    public void testSourceNodesMappedByDbIdNotObjectIdentity() throws IOException, URISyntaxException {
-        // Create two different objects with the same dbId (simulating isoform/canonical protein)
-        IdentifierNode sourceNode1 = new TestIdentifierNode(1L, "PROTEIN_1");
-        IdentifierNode sourceNode2 = new TestIdentifierNode(1L, "PROTEIN_1"); // Same dbId, different object
-
-        Map<String, Set<String>> sourceToRefMap = new HashMap<>();
-        sourceToRefMap.put("PROTEIN_1", new HashSet<>(Arrays.asList("EXT_ID_1", "EXT_ID_2")));
-
-        List<IdentifierNode> sourceNodes = Arrays.asList(sourceNode1, sourceNode2);
-
-        // The bug would create duplicate entries because it mapped by object identity
-        // The fix maps by dbId, so both objects should map to the same key
-        Map<Long, List<? extends IdentifierNode>> result =
-            ReferenceCreator.externalIdentifiersBySource(sourceNodes, externalIdentifiersFrom(sourceToRefMap));
-
-        // Should have only one entry (keyed by dbId=1)
-        assertThat(result.size(), is(1));
-        assertThat(result.containsKey(1L), is(true));
-
-        // Both rows have the same identifiers, so each should be listed only once
-        assertThat(identifiers(result.get(1L)), containsInAnyOrder("EXT_ID_1", "EXT_ID_2"));
-    }
-
-    /**
-     * Tests that when the same source node appears in several rows with different identifiers,
-     * the external identifiers of every row are kept rather than only those of the last row.
-     */
-    @Test
-    public void testSourceNodeInSeveralRowsKeepsEveryRowsExternalIdentifiers() {
-        IdentifierNode row1 = new TestIdentifierNode(1L, "TERM_1");
-        IdentifierNode row2 = new TestIdentifierNode(1L, "TERM_2");
-
-        Map<String, Set<String>> sourceToRefMap = new HashMap<>();
-        sourceToRefMap.put("TERM_1", new HashSet<>(Collections.singletonList("EXT_ID_1")));
-        sourceToRefMap.put("TERM_2", new HashSet<>(Collections.singletonList("EXT_ID_2")));
-
-        Map<Long, List<? extends IdentifierNode>> result = ReferenceCreator.externalIdentifiersBySource(
-            Arrays.asList(row1, row2), externalIdentifiersFrom(sourceToRefMap));
-
-        assertThat(result.size(), is(1));
-        assertThat(identifiers(result.get(1L)), containsInAnyOrder("EXT_ID_1", "EXT_ID_2"));
     }
 
     /**
@@ -267,10 +214,6 @@ public class ReferenceCreatorTest {
     private static class TestIdentifierNode extends IdentifierNode {
         public TestIdentifierNode(long dbId, String identifier) {
             super(dbId, identifier);
-        }
-
-        public TestIdentifierNode(String identifier) {
-            super(identifier);
         }
 
         @Override

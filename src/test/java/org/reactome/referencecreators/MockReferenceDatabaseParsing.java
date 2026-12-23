@@ -55,6 +55,9 @@ public class MockReferenceDatabaseParsing implements BeforeEachCallback, AfterEa
         when(referenceDatabase.getNames()).thenReturn(Collections.singletonList(name));
         when(referenceDatabase.getDbId()).thenReturn(dbId);
         when(referenceDatabase.getAccessURL()).thenReturn("http://test.db/###ID###");
+        // Not in the graph database; Mockito would answer 0, a dbId to fetch, and ReferenceCreator would then
+        // replace this mock with the (mocked, so null) result of createReferenceDatabaseFromGraphDb
+        when(referenceDatabase.getDbIdInGraphDatabase()).thenReturn(null);
         return referenceDatabase;
     }
 }

@@ -10,7 +10,6 @@ import org.reactome.graphnodes.DatabaseIdentifier;
 import org.reactome.graphnodes.IdentifierNode;
 import org.reactome.graphnodes.ReferenceDatabase;
 
-import java.lang.reflect.Field;
 import java.util.*;
 
 import static org.hamcrest.CoreMatchers.*;
@@ -20,9 +19,6 @@ import static org.mockito.Mockito.when;
 /**
  * Tests for DatabaseIdentifierReferenceCreator to ensure proper use of
  * fetchOrCreate pattern and duplicate prevention.
- *
- * @author Joel Weiser (joel.weiser@oicr.on.ca)
- * Created 11/03/2025
  */
 @ExtendWith({MockReferenceDatabaseParsing.class, MockGraphDatabaseSession.class})
 public class DatabaseIdentifierReferenceCreatorTest {
@@ -35,9 +31,6 @@ public class DatabaseIdentifierReferenceCreatorTest {
         MockitoAnnotations.initMocks(this);
         when(mockReferenceDatabase.getDisplayName()).thenReturn("TestDB");
         when(mockReferenceDatabase.getDbId()).thenReturn(100L);
-
-        // Clear the static cache between tests
-        clearDatabaseIdentifierCache();
     }
 
     /**
@@ -162,21 +155,6 @@ public class DatabaseIdentifierReferenceCreatorTest {
         when(mockDb.getDisplayName()).thenReturn(displayName);
         when(mockDb.getDbId()).thenReturn(dbId);
         return mockDb;
-    }
-
-    /**
-     * Helper method to clear the static DatabaseIdentifier cache between tests.
-     */
-    private void clearDatabaseIdentifierCache() {
-        try {
-            Field cacheField = DatabaseIdentifier.class.getDeclaredField(
-                "refDbToIdentifierToDatabaseIdentifier"
-            );
-            cacheField.setAccessible(true);
-            cacheField.set(null, null);
-        } catch (NoSuchFieldException | IllegalAccessException e) {
-            // If the field doesn't exist or can't be accessed, that's fine
-        }
     }
 
     // Test implementation of DatabaseIdentifierReferenceCreator

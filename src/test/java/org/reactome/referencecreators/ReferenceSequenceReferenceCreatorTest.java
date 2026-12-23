@@ -1,276 +1,116 @@
 package org.reactome.referencecreators;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.reactome.graphdb.MockGraphDatabaseSession;
-import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
+import org.reactome.graphnodes.ReferenceDNASequence;
 import org.reactome.graphnodes.ReferenceDatabase;
+import org.reactome.graphnodes.ReferenceRNASequence;
 import org.reactome.graphnodes.ReferenceSequence;
+import org.reactome.graphnodes.ReferenceSequence.ReferenceSequenceType;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.util.*;
+import java.util.stream.Collectors;
 
 import static org.hamcrest.CoreMatchers.*;
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.mockito.Mockito.when;
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.mockito.Mockito.mock;
 
 /**
- * Tests for ReferenceSequenceReferenceCreator to ensure proper caching
- * and prevention of duplicate ReferenceSequence objects.
- *
- * This tests the fix where a cache was added to prevent creating duplicate
- * ReferenceSequence objects for the same identifier within a single execution.
- *
- * @author Joel Weiser (joel.weiser@oicr.on.ca)
- * Created 11/03/2025
+ * Tests that ReferenceSequenceReferenceCreator makes one ReferenceSequence per identifier and reference database,
+ * of the creator's type and with the source's gene names, so a sequence shared by several sources is written once.
  */
 @ExtendWith({MockReferenceDatabaseParsing.class, MockGraphDatabaseSession.class})
 public class ReferenceSequenceReferenceCreatorTest {
 
-    @Mock
-    private ReferenceDatabase mockReferenceDatabase;
-
-    @BeforeEach
-    public void setUp() {
-        MockitoAnnotations.initMocks(this);
-        when(mockReferenceDatabase.getDisplayName()).thenReturn("TestDB");
-        when(mockReferenceDatabase.getDbId()).thenReturn(100L);
-
-        // Clear the static cache between tests
-        clearReferenceDatabaseToIdentifierCache();
-    }
-
-    /**
-     * Tests that creating reference sequences with the same identifier produces
-     * objects with correct identifiers and gene names.
-     */
     @Test
-    public void testReferenceSequenceCreation() throws Exception {
-        Map<String, Set<String>> sourceToRefMap = new HashMap<>();
-        sourceToRefMap.put("SOURCE_1", new HashSet<>(Collections.singletonList("RS_ID_1")));
+    public void dnaCreatorMakesADnaSequenceWithTheSourcesGeneNames() {
+        ReferenceSequence source = source("SOURCE_1", "GENE1", "GENE2");
+        ReferenceSequenceReferenceCreator creator =
+            creator("TestResource", ReferenceSequenceType.DNA, mapping("SOURCE_1", "RS_ID_1"));
 
-        ReferenceSequenceReferenceCreator creator = new ReferenceSequenceReferenceCreator(
-            "TestResource",
-            sourceToRefMap,
-            ReferenceSequence.ReferenceSequenceType.DNA
-        );
+        List<ReferenceSequence> sequences = creator.fetchExternalIdentifiersForSourceIdentifierNode(source);
 
-        // Use reflection to access the private createReferenceSequence method
-        Method fetchMethod = ReferenceSequenceReferenceCreator.class.getDeclaredMethod(
-            "createReferenceSequence",
-            String.class,
-            List.class
-        );
-        fetchMethod.setAccessible(true);
-
-        List<String> geneNames = Arrays.asList("GENE1", "GENE2");
-
-        // Create reference sequence
-        ReferenceSequence refSeq = (ReferenceSequence) fetchMethod.invoke(
-            creator,
-            "RS_ID_1",
-            geneNames
-        );
-
-        // Verify properties
-        assertThat(refSeq.getIdentifier(), is(equalTo("RS_ID_1")));
-        assertThat(refSeq.getGeneNames(), is(equalTo(geneNames)));
+        assertThat(sequences.size(), is(1));
+        assertThat(sequences.get(0), instanceOf(ReferenceDNASequence.class));
+        assertThat(sequences.get(0).getIdentifier(), is("RS_ID_1"));
+        assertThat(sequences.get(0).getGeneNames(), is(Arrays.asList("GENE1", "GENE2")));
     }
 
-    /**
-     * Tests that different identifiers result in different cached objects.
-     */
     @Test
-    public void testDifferentIdentifiersCreateDifferentObjects() throws Exception {
-        Map<String, Set<String>> sourceToRefMap = new HashMap<>();
-        sourceToRefMap.put("SOURCE_1", new HashSet<>(Arrays.asList("RS_ID_1", "RS_ID_2")));
+    public void rnaCreatorMakesAnRnaSequence() {
+        ReferenceSequenceReferenceCreator creator =
+            creator("TestResource", ReferenceSequenceType.RNA, mapping("SOURCE_1", "RS_ID_1"));
 
-        ReferenceSequenceReferenceCreator creator = new ReferenceSequenceReferenceCreator(
-            "TestResource",
-            sourceToRefMap,
-            ReferenceSequence.ReferenceSequenceType.DNA
-        );
+        List<ReferenceSequence> sequences =
+            creator.fetchExternalIdentifiersForSourceIdentifierNode(source("SOURCE_1", "GENE1"));
 
-        Method fetchMethod = ReferenceSequenceReferenceCreator.class.getDeclaredMethod(
-            "fetchReferenceSequence",
-            String.class,
-            List.class
-        );
-        fetchMethod.setAccessible(true);
-
-        List<String> geneNames = Arrays.asList("GENE1");
-
-        ReferenceSequence seq1 = (ReferenceSequence) fetchMethod.invoke(
-            creator,
-            "RS_ID_1",
-            geneNames
-        );
-
-        ReferenceSequence seq2 = (ReferenceSequence) fetchMethod.invoke(
-            creator,
-            "RS_ID_2",
-            geneNames
-        );
-
-        // Should be different instances
-        assertThat(seq1, is(not(sameInstance(seq2))));
-        assertThat(seq1.getIdentifier(), is(equalTo("RS_ID_1")));
-        assertThat(seq2.getIdentifier(), is(equalTo("RS_ID_2")));
+        assertThat(sequences.size(), is(1));
+        assertThat(sequences.get(0), instanceOf(ReferenceRNASequence.class));
     }
 
-    /**
-     * Tests that fetching a reference sequence creates it only once.
-     * The second fetch should return from cache (though this may not be
-     * implemented on main branch - this test documents expected behavior).
-     */
     @Test
-    public void testReferenceSequenceCreatedOnlyOnce() throws Exception {
-        Map<String, Set<String>> sourceToRefMap = new HashMap<>();
-        sourceToRefMap.put("SOURCE_1", new HashSet<>(Collections.singletonList("RS_ID_1")));
+    public void sourcesSharingAnIdentifierGetTheSameSequence() {
+        Map<String, Set<String>> sourceToReference = mapping("SOURCE_1", "SHARED_RS_ID");
+        sourceToReference.putAll(mapping("SOURCE_2", "SHARED_RS_ID"));
+        ReferenceSequenceReferenceCreator creator =
+            creator("TestResource", ReferenceSequenceType.DNA, sourceToReference);
 
-        ReferenceSequenceReferenceCreator creator = new ReferenceSequenceReferenceCreator(
-            "TestResource",
-            sourceToRefMap,
-            ReferenceSequence.ReferenceSequenceType.DNA
-        );
+        ReferenceSequence fromSource1 =
+            creator.fetchExternalIdentifiersForSourceIdentifierNode(source("SOURCE_1", "GENE1")).get(0);
+        ReferenceSequence fromSource2 =
+            creator.fetchExternalIdentifiersForSourceIdentifierNode(source("SOURCE_2", "GENE1")).get(0);
 
-        Method fetchMethod = ReferenceSequenceReferenceCreator.class.getDeclaredMethod(
-            "createReferenceSequence",
-            String.class,
-            List.class
-        );
-        fetchMethod.setAccessible(true);
-
-        List<String> geneNames = Arrays.asList("GENE1");
-
-        // Create it once
-        ReferenceSequence first = (ReferenceSequence) fetchMethod.invoke(
-            creator,
-            "RS_ID_1",
-            geneNames
-        );
-
-        // Create it again
-        ReferenceSequence second = (ReferenceSequence) fetchMethod.invoke(
-            creator,
-            "RS_ID_1",
-            geneNames
-        );
-
-        // Both should have the same identifier
-        assertThat(first.getIdentifier(), is(equalTo("RS_ID_1")));
-        assertThat(second.getIdentifier(), is(equalTo("RS_ID_1")));
+        assertThat(fromSource1, is(sameInstance(fromSource2)));
     }
 
-    /**
-     * Tests that multiple sources mapping to the same external identifier
-     * create ReferenceSequence objects with the correct identifier.
-     */
     @Test
-    public void testMultipleSourcesSameExternalIdentifier() throws Exception {
-        // Two different source proteins mapping to the same reference sequence
-        Map<String, Set<String>> sourceToRefMap = new HashMap<>();
-        sourceToRefMap.put("SOURCE_1", new HashSet<>(Collections.singletonList("SHARED_RS_ID")));
-        sourceToRefMap.put("SOURCE_2", new HashSet<>(Collections.singletonList("SHARED_RS_ID")));
+    public void differentIdentifiersGetDifferentSequences() {
+        Map<String, Set<String>> sourceToReference = new HashMap<>();
+        sourceToReference.put("SOURCE_1", new HashSet<>(Arrays.asList("RS_ID_1", "RS_ID_2")));
+        ReferenceSequenceReferenceCreator creator =
+            creator("TestResource", ReferenceSequenceType.DNA, sourceToReference);
 
-        ReferenceSequenceReferenceCreator creator = new ReferenceSequenceReferenceCreator(
-            "TestResource",
-            sourceToRefMap,
-            ReferenceSequence.ReferenceSequenceType.DNA
-        );
+        List<ReferenceSequence> sequences =
+            creator.fetchExternalIdentifiersForSourceIdentifierNode(source("SOURCE_1", "GENE1"));
 
-        Method fetchMethod = ReferenceSequenceReferenceCreator.class.getDeclaredMethod(
-            "createReferenceSequence",
-            String.class,
-            List.class
-        );
-        fetchMethod.setAccessible(true);
-
-        List<String> geneNames = Arrays.asList("GENE1");
-
-        // Create from first source
-        ReferenceSequence fromSource1 = (ReferenceSequence) fetchMethod.invoke(
-            creator,
-            "SHARED_RS_ID",
-            geneNames
-        );
-
-        // Create from second source
-        ReferenceSequence fromSource2 = (ReferenceSequence) fetchMethod.invoke(
-            creator,
-            "SHARED_RS_ID",
-            geneNames
-        );
-
-        // Both should have the same identifier (may or may not be same instance depending on caching)
-        assertThat(fromSource1.getIdentifier(), is(equalTo("SHARED_RS_ID")));
-        assertThat(fromSource2.getIdentifier(), is(equalTo("SHARED_RS_ID")));
+        assertThat(sequences.stream().map(ReferenceSequence::getIdentifier).collect(Collectors.toList()),
+            containsInAnyOrder("RS_ID_1", "RS_ID_2"));
+        assertThat(sequences.get(0), is(not(sameInstance(sequences.get(1)))));
     }
 
-    /**
-     * Tests that the cache is isolated by ReferenceDatabase.
-     * Different reference databases should have separate cache spaces.
-     */
     @Test
-    public void testCacheIsolatedByReferenceDatabase() throws Exception {
-        ReferenceDatabase refDb1 = createMockReferenceDatabase("DB1", 100L);
-        ReferenceDatabase refDb2 = createMockReferenceDatabase("DB2", 200L);
+    public void theSameIdentifierInTwoReferenceDatabasesGetsTwoSequences() {
+        ReferenceSequenceReferenceCreator creator1 =
+            creator("TestResource1", ReferenceSequenceType.DNA, mapping("SOURCE_1", "RS_ID_1"));
+        ReferenceSequenceReferenceCreator creator2 =
+            creator("TestResource2", ReferenceSequenceType.DNA, mapping("SOURCE_1", "RS_ID_1"));
 
-        // This test verifies the cache structure is Map<ReferenceDatabase, Map<String, ReferenceSequence>>
-        // So the same identifier in different databases should be cached separately
+        ReferenceSequence fromDatabase1 =
+            creator1.fetchExternalIdentifiersForSourceIdentifierNode(source("SOURCE_1", "GENE1")).get(0);
+        ReferenceSequence fromDatabase2 =
+            creator2.fetchExternalIdentifiersForSourceIdentifierNode(source("SOURCE_1", "GENE1")).get(0);
 
-        Map<String, Set<String>> sourceToRefMap1 = new HashMap<>();
-        sourceToRefMap1.put("SOURCE_1", new HashSet<>(Collections.singletonList("RS_ID_1")));
-
-        Map<String, Set<String>> sourceToRefMap2 = new HashMap<>();
-        sourceToRefMap2.put("SOURCE_1", new HashSet<>(Collections.singletonList("RS_ID_1")));
-
-        // Two creators with different reference databases
-        ReferenceSequenceReferenceCreator creator1 = new ReferenceSequenceReferenceCreator(
-            "TestResource1",
-            sourceToRefMap1,
-            ReferenceSequence.ReferenceSequenceType.DNA
-        );
-
-        ReferenceSequenceReferenceCreator creator2 = new ReferenceSequenceReferenceCreator(
-            "TestResource2",
-            sourceToRefMap2,
-            ReferenceSequence.ReferenceSequenceType.RNA
-        );
-
-        // Note: This test assumes both creators would use different reference databases
-        // The actual behavior depends on how the reference database is set up in the creators
-        // This is more of a structural verification
+        assertThat(fromDatabase1, is(not(sameInstance(fromDatabase2))));
+        assertThat(fromDatabase1.getReferenceDatabase(), is(sameInstance(creator1.getReferenceDatabase())));
+        assertThat(fromDatabase2.getReferenceDatabase(), is(sameInstance(creator2.getReferenceDatabase())));
     }
 
-    /**
-     * Helper method to create a mock ReferenceDatabase for testing.
-     */
-    private ReferenceDatabase createMockReferenceDatabase(String displayName, long dbId) {
-        ReferenceDatabase mockDb = org.mockito.Mockito.mock(ReferenceDatabase.class);
-        when(mockDb.getDisplayName()).thenReturn(displayName);
-        when(mockDb.getDbId()).thenReturn(dbId);
-        return mockDb;
+    private static ReferenceSequenceReferenceCreator creator(
+        String resourceName, ReferenceSequenceType type, Map<String, Set<String>> sourceToReference) {
+
+        return new ReferenceSequenceReferenceCreator(resourceName, sourceToReference, type);
     }
 
-    /**
-     * Helper method to clear the static cache between tests using reflection.
-     * Note: This cache may not exist on main branch, so we catch the exception.
-     */
-    private void clearReferenceDatabaseToIdentifierCache() {
-        try {
-            Field cacheField = ReferenceSequenceReferenceCreator.class.getDeclaredField(
-                "referenceDatabaseToIdentifierToReferenceSequence"
-            );
-            cacheField.setAccessible(true);
-            cacheField.set(null, new HashMap<>());
-        } catch (NoSuchFieldException | IllegalAccessException e) {
-            // If the field doesn't exist or can't be accessed, that's fine
-            // This cache may not be implemented on main branch
-        }
+    private static Map<String, Set<String>> mapping(String sourceIdentifier, String referenceIdentifier) {
+        Map<String, Set<String>> sourceToReference = new HashMap<>();
+        sourceToReference.put(sourceIdentifier, new HashSet<>(Collections.singletonList(referenceIdentifier)));
+        return sourceToReference;
+    }
+
+    /** A source sequence with gene names; the creator takes the names from it. */
+    private static ReferenceSequence source(String identifier, String... geneNames) {
+        return new ReferenceDNASequence(identifier, mock(ReferenceDatabase.class), Arrays.asList(geneNames));
     }
 }
