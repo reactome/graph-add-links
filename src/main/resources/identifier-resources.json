@@ -98,7 +98,7 @@
                 "accessURL": "https://www.hmdb.ca/metabolites/###ID###"
             }
         },
-        "IntEnz": {
+        "ExplorEnz": {
             "identifierType": "DatabaseIdentifier",
             "downloads": [
                 {
@@ -111,12 +111,32 @@
             ],
             "referenceDatabase": {
                 "names": [
-                    "IntEnz",
-                    "Integrated relational Enzyme database"
+                    "ExplorEnz"
                 ],
-                "url": "https://www.ebi.ac.uk/intenz",
-                "accessURL": "https://www.ebi.ac.uk/intenz/query?cmd=SearchEC&amp;ec=###ID###",
-                "resourceIdentifier": "MIR:00100001"
+                "url": "https://www.enzyme-database.org/",
+                "accessURL": "https://www.enzyme-database.org/query.php?ec=###ID###",
+                "resourceIdentifier": "MIR:00100308"
+            }
+        },
+        "ENZYME": {
+            "identifierType": "DatabaseIdentifier",
+            "downloads": [
+                {
+                    "type": "file",
+                    "baseURL": "https://ftp.expasy.org/databases/enzyme/",
+                    "fileName": "enzyme.dat",
+                    "fileNameIsRegex": false,
+                    "localName": "IntEnz.dat"
+                }
+            ],
+            "referenceDatabase": {
+                "names": [
+                    "ExPASy ENZYME",
+                    "ENZYME"
+                ],
+                "url": "https://enzyme.expasy.org",
+                "accessURL": "https://enzyme.expasy.org/EC/###ID###",
+                "resourceIdentifier": "MIR:00100003"
             }
         },
         "HPA": {
@@ -145,10 +165,10 @@
             "downloads": [
                 {
                     "type": "file",
-                    "baseURL": "https://ftp.ebi.ac.uk/pub/databases/genenames/vgnc/tsv/",
-                    "fileName": "vgnc_gene_set_All.txt.gz",
+                    "baseURL": "https://storage.googleapis.com/public-download-files/vgnc/tsv/all/",
+                    "fileName": "all_vgnc_gene_set_All.tsv",
                     "fileNameIsRegex": false,
-                    "localName": "vgnc_gene_set_All.txt.gz"
+                    "localName": "all_vgnc_gene_set_All.tsv"
                 }
             ],
             "referenceDatabase": {
@@ -207,7 +227,7 @@
             "downloads": [
                 {
                     "type": "file",
-                    "baseURL": "https://www.guidetopharmacology.org/DATA/",
+                    "baseURL": "https://www.guidetopharmacology.org/gtopdb-downloads",
                     "fileName": "targets_and_families.csv",
                     "fileNameIsRegex": false,
                     "localName": "gtp-targets.csv"
@@ -228,7 +248,7 @@
             "downloads": [
                 {
                     "type": "file",
-                    "baseURL": "https://www.guidetopharmacology.org/DATA/",
+                    "baseURL": "https://www.guidetopharmacology.org/gtopdb-downloads",
                     "fileName": "ligand_id_mapping.csv",
                     "fileNameIsRegex": false,
                     "localName": "gtp-ligands.csv"
@@ -289,7 +309,7 @@
             "downloads": [
                 {
                     "type": "file",
-                    "baseURL": "https://www.guidetopharmacology.org/DATA/",
+                    "baseURL": "https://www.guidetopharmacology.org/gtopdb-downloads",
                     "fileName": "ligand_id_mapping.csv",
                     "fileNameIsRegex": false,
                     "localName": "gtp-ligands.csv"

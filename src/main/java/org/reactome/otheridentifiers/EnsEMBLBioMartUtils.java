@@ -25,9 +25,70 @@ import java.util.Map;
 public class EnsEMBLBioMartUtils {
 
     public static List<String> queryBioMart(String bioMartSpeciesName, String searchTerm) throws IOException {
-        String bioMartQuery = URLEncoder.encode(getBioMartQuery(bioMartSpeciesName, searchTerm), "UTF-8");
-        return getContentFromURL(new URL(getBaseBioMartQueryURL() + bioMartQuery));
+        return queryBioMart(
+            getBaseBioMartURL(), bioMartSpeciesName, searchTerm, CONNECT_TIMEOUT_MILLISECONDS, READ_TIMEOUT_MILLISECONDS
+        );
     }
+
+    /**
+     * Queries the BioMart service at baseBioMartURL and returns the result rows, refusing a Query ERROR or an
+     * incomplete response (see getCompletedQueryResults). Tests call it with a local server's URL.
+     *
+     * @param baseBioMartURL BioMart martservice URL, ending in "?"
+     * @param bioMartSpeciesName EnsEMBL BioMart species name (dataset name without the "_gene_ensembl" suffix)
+     * @param searchTerm BioMart attribute to retrieve with the gene, transcript and peptide identifiers
+     * @param connectTimeoutMilliseconds Time allowed to open each connection
+     * @param readTimeoutMilliseconds Time allowed to wait for data
+     * @return Result rows, without the completion stamp
+     * @throws IOException if the query fails, reports an error or is not complete
+     */
+    static List<String> queryBioMart(String baseBioMartURL, String bioMartSpeciesName, String searchTerm,
+                                     int connectTimeoutMilliseconds, int readTimeoutMilliseconds)
+        throws IOException {
+
+        String bioMartQuery = URLEncoder.encode(getBioMartQuery(bioMartSpeciesName, searchTerm), "UTF-8");
+        List<String> response = getContentFromURL(
+            new URL(baseBioMartURL + "query=" + bioMartQuery), connectTimeoutMilliseconds, readTimeoutMilliseconds
+        );
+        return getCompletedQueryResults(response, bioMartSpeciesName + "_gene_ensembl/" + searchTerm);
+    }
+
+    /**
+     * Checks a BioMart query response and returns its result rows without the completion stamp.
+     *
+     * BioMart reports query errors as text in an HTTP 200 response (e.g. "Query ERROR: ... Dataset ... NOT FOUND"),
+     * and a query sent with completionStamp="1" ends a complete answer with a "[success]" line. A response with
+     * a Query ERROR line, or without that final stamp (an error or a truncated download), is refused.
+     *
+     * @param response Lines of the BioMart query response
+     * @param queryDescription Description of the query (dataset and attribute) for error messages
+     * @return The response lines before the "[success]" stamp
+     * @throws IOException if the response reports an error or is not complete
+     */
+    static List<String> getCompletedQueryResults(List<String> response, String queryDescription)
+        throws IOException {
+
+        for (String line : response) {
+            if (line.trim().startsWith(BIOMART_QUERY_ERROR_PREFIX)) {
+                throw new IOException("EnsEMBL BioMart query " + queryDescription + " failed: " + line.trim());
+            }
+        }
+
+        int lastLineIndex = response.size() - 1;
+        while (lastLineIndex >= 0 && response.get(lastLineIndex).trim().isEmpty()) {
+            lastLineIndex--;
+        }
+        if (lastLineIndex < 0 || !response.get(lastLineIndex).trim().equals(BIOMART_COMPLETION_STAMP)) {
+            throw new IOException(
+                "EnsEMBL BioMart query " + queryDescription + " is incomplete: the response (" + response.size() +
+                " lines) does not end with " + BIOMART_COMPLETION_STAMP
+            );
+        }
+        return new ArrayList<>(response.subList(0, lastLineIndex));
+    }
+
+    private static final String BIOMART_QUERY_ERROR_PREFIX = "Query ERROR";
+    private static final String BIOMART_COMPLETION_STAMP = "[success]";
 
     public static void saveFile(Path filePath, List<String> fileContent) throws IOException {
         for (String fileContentLine : fileContent) {
@@ -87,19 +148,114 @@ public class EnsEMBLBioMartUtils {
     }
 
     public static List<String> getContentFromURL(URL url) throws IOException {
-        HttpURLConnection httpURLConnection = (HttpURLConnection) url.openConnection();
-        if (httpURLConnection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-            throw new RuntimeException("Unable to connect to url " + url);
-        }
+        return getContentFromURL(url, CONNECT_TIMEOUT_MILLISECONDS, READ_TIMEOUT_MILLISECONDS);
+    }
 
-        List<String> urlContent = new ArrayList<>();
-        BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(httpURLConnection.getInputStream()));
-        String line;
-        while ((line = bufferedReader.readLine()) != null) {
-            urlContent.add(line);
-        }
+    /**
+     * Returns the lines of the url's content, following redirects.
+     *
+     * @param url URL to read
+     * @param connectTimeoutMilliseconds Time allowed to open each connection
+     * @param readTimeoutMilliseconds Time allowed to wait for data (the response, or the next part of it)
+     * @return Lines of the content
+     * @throws java.net.SocketTimeoutException if a connection or read takes longer than allowed
+     * @throws IOException if the content cannot be read
+     */
+    static List<String> getContentFromURL(URL url, int connectTimeoutMilliseconds, int readTimeoutMilliseconds)
+        throws IOException {
 
-        return urlContent;
+        HttpURLConnection httpURLConnection =
+            openFollowingRedirects(url, connectTimeoutMilliseconds, readTimeoutMilliseconds);
+        try {
+            int responseCode = httpURLConnection.getResponseCode();
+            if (responseCode != HttpURLConnection.HTTP_OK) {
+                throw new RuntimeException(
+                    "Unable to connect to url " + httpURLConnection.getURL() + " (HTTP " + responseCode + ")"
+                );
+            }
+
+            List<String> urlContent = new ArrayList<>();
+            try (BufferedReader bufferedReader =
+                     new BufferedReader(new InputStreamReader(httpURLConnection.getInputStream()))) {
+                String line;
+                while ((line = bufferedReader.readLine()) != null) {
+                    urlContent.add(line);
+                }
+            }
+            return urlContent;
+        } finally {
+            httpURLConnection.disconnect();
+        }
+    }
+
+    /**
+     * Opens a connection to the url, following redirects itself: HttpURLConnection does not follow 308
+     * (Permanent Redirect), which www.ensembl.org BioMart now answers with to send requests to an archive host.
+     * Only redirects to http or https are followed, and never from https to http (see resolveRedirect).
+     */
+    private static HttpURLConnection openFollowingRedirects(
+        URL url, int connectTimeoutMilliseconds, int readTimeoutMilliseconds) throws IOException {
+
+        URL currentURL = url;
+        for (int redirectCount = 0; ; redirectCount++) {
+            HttpURLConnection httpURLConnection = (HttpURLConnection) currentURL.openConnection();
+            int responseCode;
+            String location;
+            try {
+                httpURLConnection.setInstanceFollowRedirects(false);
+                httpURLConnection.setConnectTimeout(connectTimeoutMilliseconds);
+                httpURLConnection.setReadTimeout(readTimeoutMilliseconds);
+                responseCode = httpURLConnection.getResponseCode();
+                location = httpURLConnection.getHeaderField("Location");
+            } catch (IOException | RuntimeException e) {
+                httpURLConnection.disconnect();
+                throw e;
+            }
+            if (!isRedirect(responseCode) || location == null) {
+                return httpURLConnection;
+            }
+            httpURLConnection.disconnect();
+            if (redirectCount >= MAX_REDIRECTS) {
+                throw new RuntimeException("Too many redirects starting from url " + url);
+            }
+            currentURL = resolveRedirect(currentURL, location);
+        }
+    }
+
+    /**
+     * Returns the URL a redirect points to, resolving a relative Location against the URL that sent it, and refuses
+     * a redirect to anything but http or https, or from https to http: a downgrade would let anyone on the network
+     * path serve rows (and a completion stamp) that would be accepted as BioMart's. Resolving and checking in one
+     * place means both always use the same URL: the one that answered with the redirect.
+     *
+     * @param fromURL URL that answered with the redirect
+     * @param location The redirect's Location header
+     * @return The URL to follow
+     * @throws IOException if the Location is malformed or the redirect is not allowed
+     */
+    static URL resolveRedirect(URL fromURL, String location) throws IOException {
+        URL toURL = new URL(fromURL, location);
+        String toProtocol = toURL.getProtocol().toLowerCase();
+        if (!toProtocol.equals("http") && !toProtocol.equals("https")) {
+            throw new IOException("Refusing redirect from " + fromURL + " to non-HTTP url " + toURL);
+        }
+        if (fromURL.getProtocol().equalsIgnoreCase("https") && toProtocol.equals("http")) {
+            throw new IOException("Refusing redirect from " + fromURL + " to insecure url " + toURL);
+        }
+        return toURL;
+    }
+
+    static final int MAX_REDIRECTS = 5;
+    private static final int CONNECT_TIMEOUT_MILLISECONDS = 30 * 1000;
+    // BioMart can take minutes to start answering a large query, so this allows for a slow first byte
+    private static final int READ_TIMEOUT_MILLISECONDS = 5 * 60 * 1000;
+
+    private static boolean isRedirect(int responseCode) {
+        return responseCode == HttpURLConnection.HTTP_MOVED_PERM
+            || responseCode == HttpURLConnection.HTTP_MOVED_TEMP
+            || responseCode == HttpURLConnection.HTTP_SEE_OTHER
+            || responseCode == 307
+            || responseCode == 308;
     }
 
     public static String getBaseBioMartURL() {
@@ -112,15 +268,11 @@ public class EnsEMBLBioMartUtils {
         return lineColumns.size() > identifierColumnIndex && !lineColumns.get(identifierColumnIndex).isEmpty();
     }
 
-    private static String getBaseBioMartQueryURL() {
-        return getBaseBioMartURL() + "query=";
-    }
-
     private static String getBioMartQuery(String bioMartSpeciesName, String searchTerm) {
         return String.join(System.lineSeparator(),
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
             "<!DOCTYPE Query>",
-            "<Query virtualSchemaName=\"default\" formatter=\"TSV\" header=\"0\" uniqueRows=\"0\" count=\"\" datasetConfigVersion=\"0.6\">",
+            "<Query virtualSchemaName=\"default\" formatter=\"TSV\" header=\"0\" uniqueRows=\"0\" count=\"\" datasetConfigVersion=\"0.6\" completionStamp=\"1\">",
             "<Dataset name=\"" + bioMartSpeciesName + "_gene_ensembl\" interface=\"default\">",
             "<Attribute name=\"ensembl_gene_id\" />",
             "<Attribute name=\"ensembl_transcript_id\" />",
