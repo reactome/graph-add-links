@@ -1,14 +1,12 @@
 package org.reactome.otheridentifiers.retrievers;
 
 import org.reactome.DownloadInfo;
+import org.reactome.otheridentifiers.EnsEMBLBioMartFileWriter;
 import org.reactome.otheridentifiers.EnsEMBLBioMartUtils;
 import org.reactome.retrievers.SingleRetriever;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
-
-import static org.reactome.otheridentifiers.EnsEMBLBioMartUtils.saveFile;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -22,11 +20,12 @@ public class EnsEMBLBioMartUniProtRetriever extends SingleRetriever {
 
     @Override
     public void downloadFile() throws IOException {
-        List<String> bioMartResponses = new ArrayList<>();
-        for (String uniProtSearchTerm : getDownloadable().getSearchTerms()) {
-            bioMartResponses.addAll(queryBioMart(getDownloadable().getSpecies(), uniProtSearchTerm));
+        try (EnsEMBLBioMartFileWriter fileWriter = new EnsEMBLBioMartFileWriter(getDownloadable().getLocalFilePath())) {
+            for (String uniProtSearchTerm : getDownloadable().getSearchTerms()) {
+                fileWriter.writeRows(queryBioMart(getDownloadable().getSpecies(), uniProtSearchTerm));
+            }
+            fileWriter.save();
         }
-        saveFile(getDownloadable().getLocalFilePath(), bioMartResponses);
     }
 
     // Tests override this to answer without querying BioMart

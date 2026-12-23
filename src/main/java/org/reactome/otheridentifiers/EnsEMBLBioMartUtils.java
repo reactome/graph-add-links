@@ -8,18 +8,13 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -103,46 +98,6 @@ public class EnsEMBLBioMartUtils {
 
     private static final String BIOMART_QUERY_ERROR_PREFIX = "Query ERROR";
     private static final String BIOMART_COMPLETION_STAMP = "[success]";
-
-    /**
-     * Replaces the file with the given lines. The lines are written to a temporary file in the same directory and
-     * moved into place, so the file never holds a partial download and a fresh download never adds to an old one.
-     *
-     * @param filePath File to replace
-     * @param fileContent All lines of the file, e.g. the BioMart responses for every search term
-     * @throws IOException Thrown if fileContent is empty (BioMart returned no rows with an identifier), leaving any
-     * existing file untouched, or if the file can not be written
-     */
-    public static void saveFile(Path filePath, List<String> fileContent) throws IOException {
-        if (fileContent.isEmpty()) {
-            throw new IOException(
-                "EnsEMBL BioMart returned no rows with an identifier for " + filePath + "; the file was not replaced"
-            );
-        }
-
-        Path absoluteFilePath = filePath.toAbsolutePath();
-        Files.createDirectories(absoluteFilePath.getParent());
-        // Files.createTempFile is deliberately not used: it creates the file owner-only (0600), which the move
-        // would carry over to the saved file. Creating it without explicit attributes applies the process umask,
-        // giving the same permissions a directly written file would have.
-        Path temporaryFilePath = absoluteFilePath.resolveSibling(
-            absoluteFilePath.getFileName() + "." + UUID.randomUUID() + ".part"
-        );
-        try {
-            Files.write(temporaryFilePath, fileContent, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-            moveIntoPlace(temporaryFilePath, filePath);
-        } finally {
-            Files.deleteIfExists(temporaryFilePath);
-        }
-    }
-
-    private static void moveIntoPlace(Path source, Path target) throws IOException {
-        try {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
-        }
-    }
 
     public static List<String> getBioMartSpeciesNames() {
         return new ArrayList<>(BIOMART_SPECIES_NAME_TO_REACTOME_SPECIES_NAME.keySet());

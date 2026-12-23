@@ -14,6 +14,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -59,6 +61,11 @@ public class EnsEMBLBioMartUniProtRetrieverTest {
         assertThrows(IOException.class, () -> getRetriever(rowsBySearchTerm, new ArrayList<>()).downloadFile());
 
         assertEquals(Collections.singletonList("ENSG0\tENST0\tENSP0\tP00000"), Files.readAllLines(getLocalFilePath()));
+        try (Stream<Path> files = Files.list(getLocalFilePath().getParent())) {
+            List<Path> temporaryFiles = files.filter(path -> path.toString().endsWith(".part"))
+                .collect(Collectors.toList());
+            assertTrue(temporaryFiles.isEmpty(), temporaryFiles.toString());
+        }
     }
 
     private EnsEMBLBioMartUniProtRetriever getRetriever(
