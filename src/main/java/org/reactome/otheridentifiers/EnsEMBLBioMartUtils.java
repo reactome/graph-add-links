@@ -224,8 +224,9 @@ public class EnsEMBLBioMartUtils {
                 httpURLConnection.setInstanceFollowRedirects(false);
                 httpURLConnection.setConnectTimeout(connectTimeoutMilliseconds);
                 httpURLConnection.setReadTimeout(readTimeoutMilliseconds);
-                // Connected as its own step so a timeout here, the server not accepting the connection, can be told
-                // apart from one waiting for the answer, which can be one slow, large query
+                // Connected as its own step so a timeout here, the server not accepting the connection or, for HTTPS,
+                // not completing the TLS handshake, can be told apart from one waiting for the answer, which can be
+                // one slow, large query. Do not remove: stalledConnectionIsAConnectTimeout depends on it.
                 try {
                     httpURLConnection.connect();
                 } catch (SocketTimeoutException e) {

@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.URLDecoder;
@@ -231,6 +232,22 @@ public class EnsEMBLBioMartUtilsHttpTest {
             assertThrows(SocketTimeoutException.class,
                 () -> getWithReadTimeout("/stall-mid-body", SHORT_READ_TIMEOUT_MILLISECONDS))
         );
+    }
+
+    @Test
+    public void stalledConnectionIsAConnectTimeout() throws IOException {
+        // A server that accepts the TCP connection but never answers the TLS handshake: the connection is never
+        // established, so this is a connect timeout, which stops a resource's remaining downloads, not a read timeout
+        // waiting for one slow query's answer. The handshake is bounded by the read timeout.
+        try (ServerSocket silentServer = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            URL url = new URL("https://" + silentServer.getInetAddress().getHostAddress() + ":" +
+                silentServer.getLocalPort() + "/martservice");
+
+            assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () ->
+                assertThrows(ConnectTimeoutException.class, () -> EnsEMBLBioMartUtils.getContentFromURL(
+                    url, CONNECT_TIMEOUT_MILLISECONDS, SHORT_READ_TIMEOUT_MILLISECONDS))
+            );
+        }
     }
 
     @Test
