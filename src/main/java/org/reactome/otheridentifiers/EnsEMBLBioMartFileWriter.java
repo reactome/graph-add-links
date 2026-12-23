@@ -84,6 +84,8 @@ public class EnsEMBLBioMartFileWriter implements Closeable {
             );
         }
 
+        // Closed before the move so every buffered row is on disk first; on some systems a file can not be moved
+        // while open. Do not move this after the move: on Linux the rows still arrive, so no test would notice.
         this.temporaryFileWriter.close();
         try {
             Files.move(this.temporaryFilePath, this.filePath,
