@@ -1,6 +1,7 @@
 package org.reactome.resource.zincsubstances;
 
 import org.reactome.fileprocessors.FileProcessor;
+import org.reactome.utils.zinc.ZincFileFormat;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -31,6 +32,8 @@ public class ZincSubstancesFileProcessor implements FileProcessor {
     @Override
     public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
         if (uniProtToResourceIdentifiers == null || uniProtToResourceIdentifiers.isEmpty()) {
+            ZincFileFormat.ORTHOLOGS_CSV.checkFile(getFilePath());
+
             this.uniProtToResourceIdentifiers = new HashMap<>();
 
             Files.lines(getFilePath(), StandardCharsets.ISO_8859_1).skip(1).forEach(line -> {

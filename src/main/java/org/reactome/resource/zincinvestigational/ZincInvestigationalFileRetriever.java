@@ -1,5 +1,6 @@
 package org.reactome.resource.zincinvestigational;
 
+import org.reactome.utils.zinc.ZincFileFormat;
 import org.reactome.utils.zinc.ZincSingleFileRetriever;
 
 /**
@@ -9,6 +10,6 @@ import org.reactome.utils.zinc.ZincSingleFileRetriever;
 public class ZincInvestigationalFileRetriever extends ZincSingleFileRetriever {
 
     public ZincInvestigationalFileRetriever() {
-        super("ZincInvestigational");
+        super("ZincInvestigational", ZincFileFormat.ORTHOLOGS_CSV);
     }
 }

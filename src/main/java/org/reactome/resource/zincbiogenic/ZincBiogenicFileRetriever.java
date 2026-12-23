@@ -1,5 +1,6 @@
 package org.reactome.resource.zincbiogenic;
 
+import org.reactome.utils.zinc.ZincFileFormat;
 import org.reactome.utils.zinc.ZincSingleFileRetriever;
 
 /**
@@ -9,6 +10,6 @@ import org.reactome.utils.zinc.ZincSingleFileRetriever;
 public class ZincBiogenicFileRetriever extends ZincSingleFileRetriever {
 
     public ZincBiogenicFileRetriever() {
-        super("ZincBiogenic");
+        super("ZincBiogenic", ZincFileFormat.ORTHOLOGS_CSV);
     }
 }

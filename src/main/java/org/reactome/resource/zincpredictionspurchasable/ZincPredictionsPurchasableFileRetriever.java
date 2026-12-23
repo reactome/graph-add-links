@@ -1,5 +1,6 @@
 package org.reactome.resource.zincpredictionspurchasable;
 
+import org.reactome.utils.zinc.ZincFileFormat;
 import org.reactome.utils.zinc.ZincSingleFileRetriever;
 
 /**
@@ -9,6 +10,6 @@ import org.reactome.utils.zinc.ZincSingleFileRetriever;
 public class ZincPredictionsPurchasableFileRetriever extends ZincSingleFileRetriever {
 
     public ZincPredictionsPurchasableFileRetriever() {
-        super("ZincPredictionsPurchasable");
+        super("ZincPredictionsPurchasable", ZincFileFormat.ORTHOLOGS_CSV);
     }
 }

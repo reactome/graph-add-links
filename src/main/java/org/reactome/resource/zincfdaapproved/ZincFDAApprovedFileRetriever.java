@@ -1,5 +1,6 @@
 package org.reactome.resource.zincfdaapproved;
 
+import org.reactome.utils.zinc.ZincFileFormat;
 import org.reactome.utils.zinc.ZincSingleFileRetriever;
 
 /**
@@ -9,6 +10,6 @@ import org.reactome.utils.zinc.ZincSingleFileRetriever;
 public class ZincFDAApprovedFileRetriever extends ZincSingleFileRetriever {
 
     public ZincFDAApprovedFileRetriever() {
-        super("ZincFDAApproved");
+        super("ZincFDAApproved", ZincFileFormat.ORTHOLOGS_CSV);
     }
 }

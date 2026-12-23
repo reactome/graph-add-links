@@ -1,29 +1,31 @@
 package org.reactome.utils.zinc;
 
-import org.reactome.retrievers.SingleFileBasicFileRetriever;
+import org.reactome.DownloadInfo;
+import org.reactome.retrievers.Retriever;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 /**
- * Downloads a ZINC15 file and fails if ZINC15 returned its CAPTCHA page instead of the file.
- * The CAPTCHA page is deleted so that a later run downloads the file again rather than reusing it.
+ * Retriever for a ZINC resource that downloads one file from ZINC15: see ZincBasicFileRetriever for the checks
+ * the download must pass.
  */
-public class ZincSingleFileRetriever extends SingleFileBasicFileRetriever {
+public class ZincSingleFileRetriever implements Retriever {
+    private final DownloadInfo downloadInfo;
+    private final ZincBasicFileRetriever zincBasicFileRetriever;
 
-    public ZincSingleFileRetriever(String resourceName) {
-        super(resourceName);
+    public ZincSingleFileRetriever(String resourceName, ZincFileFormat fileFormat) {
+        this.downloadInfo = new DownloadInfo(resourceName);
+        this.zincBasicFileRetriever =
+            new ZincBasicFileRetriever(getDownloadInfo().getDownloadables().get(0), fileFormat);
     }
 
     @Override
     public void downloadFiles() throws IOException {
-        super.downloadFiles();
+        this.zincBasicFileRetriever.downloadFileIfNeeded();
+    }
 
-        Path localFilePath = getDownloadInfo().getDownloadables().get(0).getLocalFilePath();
-        if (Files.exists(localFilePath) && ZincCaptchaDetector.isCaptchaPage(localFilePath)) {
-            Files.delete(localFilePath);
-            throw ZincCaptchaDetector.captchaException(localFilePath.getFileName().toString());
-        }
+    @Override
+    public DownloadInfo getDownloadInfo() {
+        return this.downloadInfo;
     }
 }

@@ -1,5 +1,6 @@
 package org.reactome.resource.zinctarget;
 
+import org.reactome.utils.zinc.ZincFileFormat;
 import org.reactome.utils.zinc.ZincSingleFileRetriever;
 
 /**
@@ -9,6 +10,6 @@ import org.reactome.utils.zinc.ZincSingleFileRetriever;
 public class ZincTargetFileRetriever extends ZincSingleFileRetriever {
 
     public ZincTargetFileRetriever() {
-        super("ZincTarget");
+        super("ZincTarget", ZincFileFormat.ORTHOLOG_UNIPROT_LIST);
     }
 }

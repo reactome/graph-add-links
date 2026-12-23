@@ -8,6 +8,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +26,7 @@ public class ZincFileProcessorHelper {
 
     private static final int ZINC_IDENTIFIER_INDEX = 0;
     private static final int UNIPROT_IDENTIFIER_INDEX = 2;
+    private static final int ONE_MINUTE_IN_MILLISECONDS = 60 * 1000;
 
     private String zincReferenceName;
     private Map<String, Set<String>> uniProtToResourceIdentifiers;
@@ -41,9 +43,7 @@ public class ZincFileProcessorHelper {
 
     public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
         if (uniProtToResourceIdentifiers == null || uniProtToResourceIdentifiers.isEmpty()) {
-            if (ZincCaptchaDetector.isCaptchaPage(getFilePath())) {
-                throw ZincCaptchaDetector.captchaException(getFilePath().toString());
-            }
+            ZincFileFormat.ORTHOLOGS_CSV.checkFile(getFilePath());
 
             this.uniProtToResourceIdentifiers = new HashMap<>();
 
@@ -69,16 +69,46 @@ public class ZincFileProcessorHelper {
             .getJSONObject("referenceDatabase").getString("accessURL");
         accessURL = accessURL.replace("###ID###", zincId).replaceFirst("/$", ".csv");
         try {
-            List<String> contents = getURLContent(accessURL);
-            if (ZincCaptchaDetector.isCaptchaPage(contents)) {
-                // Fail rather than return true (the CAPTCHA page has several lines) or false for every identifier
-                throw ZincCaptchaDetector.captchaException(accessURL);
-            }
-
-            return contents.size() > 1;
+            return urlHasContent(new URL(accessURL));
         } catch (IOException e) {
             logger.error("Unable to get URL content from " + accessURL + ": " + e);
             return false;
+        }
+    }
+
+    /**
+     * Checks whether a ZINC15 CSV listing has at least one row after its header.
+     *
+     * @throws IllegalStateException if ZINC15 answers with a redirect (to its CAPTCHA page) or with HTML: then
+     * every identifier would be wrongly kept or dropped, so processing stops rather than guess
+     * @throws IOException for any other failure (e.g. a 404), treated by the caller as no content
+     */
+    static boolean urlHasContent(URL url) throws IOException {
+        HttpURLConnection httpURLConnection = (HttpURLConnection) url.openConnection();
+        httpURLConnection.setInstanceFollowRedirects(false);
+        httpURLConnection.setConnectTimeout(ONE_MINUTE_IN_MILLISECONDS);
+        httpURLConnection.setReadTimeout(ONE_MINUTE_IN_MILLISECONDS);
+
+        try {
+            int responseCode = httpURLConnection.getResponseCode();
+            if (responseCode >= 300 && responseCode < 400) {
+                throw new IllegalStateException("ZINC15 answered " + url.getHost() + url.getPath() + " with HTTP " +
+                    responseCode + ZincBasicFileRetriever.describeRedirect(httpURLConnection) +
+                    ": it redirects requests to a CAPTCHA page, which cannot be passed automatically");
+            }
+            if (responseCode != HttpURLConnection.HTTP_OK) {
+                throw new IOException("HTTP " + responseCode);
+            }
+
+            String contentType = httpURLConnection.getContentType();
+            if (contentType != null && contentType.toLowerCase().contains("html")) {
+                throw new IllegalStateException("ZINC15 answered " + url.getHost() + url.getPath() + " with " +
+                    contentType + " (an error or CAPTCHA page) instead of a CSV file");
+            }
+
+            return getLines(httpURLConnection).size() > 1;
+        } finally {
+            httpURLConnection.disconnect();
         }
     }
 
@@ -86,11 +116,9 @@ public class ZincFileProcessorHelper {
         return this.filePath;
     }
 
-    private List<String> getURLContent(String accessURL) throws IOException {
-        URL url = new URL(accessURL);
-
+    private static List<String> getLines(HttpURLConnection httpURLConnection) throws IOException {
         List<String> urlContentLines = new ArrayList<>();
-        try (InputStream inputStream = url.openStream();
+        try (InputStream inputStream = httpURLConnection.getInputStream();
              InputStreamReader inputStreamReader = new InputStreamReader(inputStream, StandardCharsets.UTF_8);
              BufferedReader bufferedReader = new BufferedReader(inputStreamReader)) {
 

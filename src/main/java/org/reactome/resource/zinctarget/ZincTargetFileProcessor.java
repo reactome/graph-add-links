@@ -1,6 +1,7 @@
 package org.reactome.resource.zinctarget;
 
 import org.reactome.fileprocessors.FileProcessor;
+import org.reactome.utils.zinc.ZincFileFormat;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -29,6 +30,8 @@ public class ZincTargetFileProcessor implements FileProcessor {
     @Override
     public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
         if (uniProtToResourceIdentifiers == null || uniProtToResourceIdentifiers.isEmpty()) {
+            ZincFileFormat.ORTHOLOG_UNIPROT_LIST.checkFile(getFilePath());
+
             this.uniProtToResourceIdentifiers = new HashMap<>();
 
             Files.lines(getFilePath(), StandardCharsets.ISO_8859_1).forEach(uniProtIdentifier -> {
