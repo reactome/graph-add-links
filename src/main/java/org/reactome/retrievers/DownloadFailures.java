@@ -14,9 +14,10 @@ import java.util.List;
  * the same one again, so the later files would never be refreshed.
  *
  * A failure that means the service itself is unavailable stops the remaining downloads instead, since each would
- * only fail the same way, after its own timeout: a refused connection, an unknown host or no route to it stops at
- * once, and timeouts stop after CONSECUTIVE_TIMEOUTS_TO_STOP in a row (a single timeout may be one slow, large
- * query). throwIfAny then throws a ServiceUnavailableException, which also stops an enclosing DownloadFailures.
+ * only fail the same way, after its own timeout: a refused connection, an unknown host, no route to it, or an HTTP
+ * 502, 503 or 504 stops at once, and timeouts stop after CONSECUTIVE_TIMEOUTS_TO_STOP in a row (a single timeout may
+ * be one slow, large query). throwIfAny then throws a ServiceUnavailableException, which also stops an enclosing
+ * DownloadFailures.
  *
  * <pre>
  * DownloadFailures downloadFailures = new DownloadFailures();
@@ -74,9 +75,9 @@ public class DownloadFailures {
     }
 
     /**
-     * @throws IOException Naming every failed download, with each failure added as a suppressed exception, if any
-     * download failed; a ServiceUnavailableException, also naming the skipped downloads, if the service looked
-     * unavailable
+     * @throws IOException Naming every failed download, if any download failed: with the failure as its cause when
+     * there was one, or each failure added as a suppressed exception when there were several; a
+     * ServiceUnavailableException, also naming the skipped downloads, if the service looked unavailable
      */
     public void throwIfAny() throws IOException {
         if (this.failures.isEmpty()) {
@@ -94,8 +95,12 @@ public class DownloadFailures {
         } else {
             downloadsFailed = new IOException(message);
         }
-        for (Exception failure : this.failures) {
-            downloadsFailed.addSuppressed(failure);
+        if (this.failures.size() == 1) {
+            downloadsFailed.initCause(this.failures.get(0));
+        } else {
+            for (Exception failure : this.failures) {
+                downloadsFailed.addSuppressed(failure);
+            }
         }
         throw downloadsFailed;
     }
@@ -114,7 +119,9 @@ public class DownloadFailures {
     }
 
     private static boolean isServiceUnreachable(Exception failure) {
-        return hasCause(failure, ServiceUnavailableException.class)
+        HttpStatusException httpStatusException = findCause(failure, HttpStatusException.class);
+        return (httpStatusException != null && httpStatusException.meansServiceUnavailable())
+            || hasCause(failure, ServiceUnavailableException.class)
             || hasCause(failure, ConnectException.class)
             || hasCause(failure, UnknownHostException.class)
             || hasCause(failure, NoRouteToHostException.class);
@@ -122,14 +129,19 @@ public class DownloadFailures {
 
     // True if the throwable or any of its causes is of the type
     private static boolean hasCause(Throwable throwable, Class<? extends Throwable> type) {
+        return findCause(throwable, type) != null;
+    }
+
+    // The throwable or the first of its causes that is of the type, or null if none is
+    private static <T extends Throwable> T findCause(Throwable throwable, Class<T> type) {
         for (Throwable cause = throwable; cause != null; cause = cause.getCause()) {
             if (type.isInstance(cause)) {
-                return true;
+                return type.cast(cause);
             }
             if (cause.getCause() == cause) {
                 break;
             }
         }
-        return false;
+        return null;
     }
 }

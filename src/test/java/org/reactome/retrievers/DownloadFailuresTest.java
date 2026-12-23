@@ -9,13 +9,15 @@ import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * DownloadFailures tries every download after a failure of one download, but stops the rest when the service looks
- * unavailable: a refused connection, an unknown host or no route to it at once, and timeouts after two in a row.
+ * unavailable: a refused connection, an unknown host, no route to it or an HTTP 502, 503 or 504 at once, and
+ * timeouts after two in a row.
  */
 public class DownloadFailuresTest {
 
@@ -63,6 +65,47 @@ public class DownloadFailuresTest {
     @Test
     public void unreachableServiceAsTheCauseStopsTheRest() {
         assertStopsAfterFirst(new RuntimeException("wrapped", new ConnectException("Connection refused")));
+    }
+
+    @Test
+    public void serviceUnavailableStatusStopsTheRest() {
+        for (int statusCode : new int[] {502, 503, 504}) {
+            DownloadFailures downloadFailures = new DownloadFailures();
+            List<String> triedDownloads = new ArrayList<>();
+            for (String downloadName : Arrays.asList("a", "b")) {
+                downloadFailures.run(downloadName, () -> {
+                    triedDownloads.add(downloadName);
+                    throw new HttpStatusException("Unable to connect to url (HTTP " + statusCode + ")", statusCode);
+                });
+            }
+
+            assertThrows(DownloadFailures.ServiceUnavailableException.class, downloadFailures::throwIfAny);
+            assertEquals(Collections.singletonList("a"), triedDownloads, "HTTP " + statusCode);
+        }
+    }
+
+    @Test
+    public void otherHttpErrorStatusDoesNotStopTheRest() throws IOException {
+        run("a", new HttpStatusException("Unable to connect to url (HTTP 500)", 500));
+        run("b", new HttpStatusException("Unable to connect to url (HTTP 404)", 404));
+        run("c", null);
+
+        IOException e = assertThrows(IOException.class, this.downloadFailures::throwIfAny);
+
+        assertFalse(e instanceof DownloadFailures.ServiceUnavailableException);
+        assertEquals(Arrays.asList("a", "b", "c"), this.triedDownloads);
+    }
+
+    @Test
+    public void singleFailureIsTheCause() {
+        IOException failure = new IOException("EnsEMBL BioMart query a failed: Query ERROR");
+        run("a", failure);
+        run("b", null);
+
+        IOException e = assertThrows(IOException.class, this.downloadFailures::throwIfAny);
+
+        assertSame(failure, e.getCause());
+        assertEquals(0, e.getSuppressed().length);
     }
 
     @Test
@@ -121,7 +164,7 @@ public class DownloadFailuresTest {
 
         assertEquals(Arrays.asList("a"), this.triedDownloads);
         assertTrue(e.getMessage().contains("2 downloads were not tried: b, c"), e.getMessage());
-        assertEquals(1, e.getSuppressed().length);
+        assertSame(failure, e.getCause());
     }
 
     private void run(String downloadName, Exception failure) {

@@ -43,7 +43,7 @@ public class MultipleFileEnsEMBLBioMartUniProtRetrieverTest {
 
         assertTrue(e.getMessage().contains("1 of 3"), e.getMessage());
         assertTrue(e.getMessage().contains("biomart/celegans_uniprot"), e.getMessage());
-        assertEquals(1, e.getSuppressed().length);
+        assertTrue(e.getCause().getMessage().contains("celegans"), e.getCause().getMessage());
         assertTrue(Files.exists(getLocalFilePath("btaurus")));
         assertFalse(Files.exists(getLocalFilePath("celegans")));
         assertTrue(Files.exists(getLocalFilePath("drerio")), "the species after the failed one is still downloaded");

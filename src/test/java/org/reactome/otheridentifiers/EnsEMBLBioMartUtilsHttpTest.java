@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.reactome.retrievers.HttpStatusException;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -190,9 +191,19 @@ public class EnsEMBLBioMartUtilsHttpTest {
 
     @Test
     public void errorStatusIsReportedWithStatusAndUrl() {
-        RuntimeException e = assertThrows(RuntimeException.class, () -> get("/missing"));
+        HttpStatusException e = assertThrows(HttpStatusException.class, () -> get("/missing"));
         assertTrue(e.getMessage().contains("HTTP 404"), e.getMessage());
         assertTrue(e.getMessage().contains("/missing"), e.getMessage());
+        assertEquals(404, e.getStatusCode());
+    }
+
+    @Test
+    public void serviceUnavailableStatusIsReportedWithItsStatus() {
+        server.createContext("/unavailable", exchange -> respond(exchange, 503, "Service Unavailable\n"));
+
+        HttpStatusException e = assertThrows(HttpStatusException.class, () -> get("/unavailable"));
+        assertEquals(503, e.getStatusCode());
+        assertTrue(e.meansServiceUnavailable());
     }
 
     @Test

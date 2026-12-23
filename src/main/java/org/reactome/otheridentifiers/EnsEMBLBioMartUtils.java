@@ -1,5 +1,6 @@
 package org.reactome.otheridentifiers;
 
+import org.reactome.retrievers.HttpStatusException;
 import org.reactome.utils.ConfigParser;
 
 import java.io.BufferedReader;
@@ -189,8 +190,9 @@ public class EnsEMBLBioMartUtils {
         try {
             int responseCode = httpURLConnection.getResponseCode();
             if (responseCode != HttpURLConnection.HTTP_OK) {
-                throw new RuntimeException(
-                    "Unable to connect to url " + httpURLConnection.getURL() + " (HTTP " + responseCode + ")"
+                throw new HttpStatusException(
+                    "Unable to connect to url " + httpURLConnection.getURL() + " (HTTP " + responseCode + ")",
+                    responseCode
                 );
             }
 
