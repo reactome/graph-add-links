@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.reactome.retrievers.ConnectTimeoutException;
 import org.reactome.retrievers.HttpStatusException;
 
 import java.io.IOException;
@@ -216,10 +217,12 @@ public class EnsEMBLBioMartUtilsHttpTest {
 
     @Test
     public void timesOutWaitingForResponse() {
-        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () ->
-            assertThrows(SocketTimeoutException.class,
-                () -> getWithReadTimeout("/stall-before-response", SHORT_READ_TIMEOUT_MILLISECONDS))
-        );
+        // The server accepted the connection, so this is not a connect timeout: one slow query is not an outage
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> {
+            SocketTimeoutException e = assertThrows(SocketTimeoutException.class,
+                () -> getWithReadTimeout("/stall-before-response", SHORT_READ_TIMEOUT_MILLISECONDS));
+            assertFalse(e instanceof ConnectTimeoutException, e.toString());
+        });
     }
 
     @Test

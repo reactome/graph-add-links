@@ -1,5 +1,6 @@
 package org.reactome.otheridentifiers;
 
+import org.reactome.retrievers.ConnectTimeoutException;
 import org.reactome.retrievers.HttpStatusException;
 import org.reactome.utils.ConfigParser;
 
@@ -7,6 +8,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.file.Path;
@@ -222,6 +224,13 @@ public class EnsEMBLBioMartUtils {
                 httpURLConnection.setInstanceFollowRedirects(false);
                 httpURLConnection.setConnectTimeout(connectTimeoutMilliseconds);
                 httpURLConnection.setReadTimeout(readTimeoutMilliseconds);
+                // Connected as its own step so a timeout here, the server not accepting the connection, can be told
+                // apart from one waiting for the answer, which can be one slow, large query
+                try {
+                    httpURLConnection.connect();
+                } catch (SocketTimeoutException e) {
+                    throw new ConnectTimeoutException("Timed out connecting to url " + currentURL, e);
+                }
                 responseCode = httpURLConnection.getResponseCode();
                 location = httpURLConnection.getHeaderField("Location");
             } catch (IOException | RuntimeException e) {
