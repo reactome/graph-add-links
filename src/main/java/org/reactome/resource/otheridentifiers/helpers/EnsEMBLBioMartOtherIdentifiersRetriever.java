@@ -1,6 +1,8 @@
 package org.reactome.resource.otheridentifiers.helpers;
 
 import org.reactome.DownloadInfo;
+import org.reactome.otheridentifiers.EnsEMBLBioMartFileWriter;
+import org.reactome.otheridentifiers.EnsEMBLBioMartUtils;
 import org.reactome.retrievers.SingleRetriever;
 
 import java.io.IOException;
@@ -10,7 +12,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.reactome.otheridentifiers.EnsEMBLBioMartUtils.*;
+import static org.reactome.otheridentifiers.EnsEMBLBioMartUtils.getBaseBioMartURL;
+import static org.reactome.otheridentifiers.EnsEMBLBioMartUtils.getContentFromURL;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -24,14 +27,23 @@ public class EnsEMBLBioMartOtherIdentifiersRetriever extends SingleRetriever {
 
     @Override
     public void downloadFile() throws IOException {
-        for (String otherIdentifierSearchTerm : getOtherIdentifierSearchTerms()) {
-            List<String> bioMartResponse = queryBioMart(getDownloadable().getSpecies(), otherIdentifierSearchTerm);
-            saveFile(getFilePath(), bioMartResponse);
+        List<String> otherIdentifierSearchTerms = getOtherIdentifierSearchTerms();
+        try (EnsEMBLBioMartFileWriter fileWriter = new EnsEMBLBioMartFileWriter(getFilePath())) {
+            for (String otherIdentifierSearchTerm : otherIdentifierSearchTerms) {
+                fileWriter.writeRows(queryBioMart(getDownloadable().getSpecies(), otherIdentifierSearchTerm));
+            }
+            fileWriter.save();
         }
     }
 
+    // Tests override this to answer without querying BioMart
+    protected List<String> queryBioMart(String bioMartSpeciesName, String searchTerm) throws IOException {
+        return EnsEMBLBioMartUtils.queryBioMart(bioMartSpeciesName, searchTerm);
+    }
+
+    // The configured local file, which downloadFileIfNeeded() checks for freshness
     public Path getFilePath() {
-        return getOutputDirectory().resolve(getDownloadable().getSpecies() + "_microarray_go_ncbi_ids");
+        return getDownloadable().getLocalFilePath();
     }
 
     private List<String> getOtherIdentifierSearchTerms() throws IOException {
@@ -41,7 +53,8 @@ public class EnsEMBLBioMartOtherIdentifiersRetriever extends SingleRetriever {
         return otherIdentifierSearchTerms;
     }
 
-    private List<String> getMicroarrayTypesBySpecies() throws IOException {
+    // Tests override this to answer without querying BioMart
+    protected List<String> getMicroarrayTypesBySpecies() throws IOException {
         return getContentFromURL(getMicroarrayTypesURL());
     }
 
