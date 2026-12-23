@@ -2,6 +2,7 @@ package org.reactome.resource.otheridentifiers;
 
 import org.reactome.DownloadInfo;
 import org.reactome.resource.otheridentifiers.helpers.MultipleFileEnsEMBLBioMartOtherIdentifierRetriever;
+import org.reactome.retrievers.DownloadFailures;
 import org.reactome.retrievers.MultipleFileEnsEMBLBioMartUniProtRetriever;
 import org.reactome.retrievers.Retriever;
 
@@ -14,8 +15,8 @@ import java.io.IOException;
 public class OtherIdentifiersFileRetriever implements Retriever {
     private DownloadInfo downloadInfo;
 
-    private MultipleFileEnsEMBLBioMartUniProtRetriever multipleFileEnsEMBLBioMartUniProtRetriever;
-    private MultipleFileEnsEMBLBioMartOtherIdentifierRetriever multipleFileEnsEMBLBioMartOtherIdentifierRetriever;
+    private Retriever multipleFileEnsEMBLBioMartUniProtRetriever;
+    private Retriever multipleFileEnsEMBLBioMartOtherIdentifierRetriever;
 
     public OtherIdentifiersFileRetriever() {
         final String resourceName = "OtherIdentifiers";
@@ -26,10 +27,23 @@ public class OtherIdentifiersFileRetriever implements Retriever {
             new MultipleFileEnsEMBLBioMartOtherIdentifierRetriever(resourceName);
     }
 
+    // Tests give it retrievers that answer without querying BioMart
+    OtherIdentifiersFileRetriever(DownloadInfo downloadInfo, Retriever multipleFileEnsEMBLBioMartUniProtRetriever,
+                                  Retriever multipleFileEnsEMBLBioMartOtherIdentifierRetriever) {
+        this.downloadInfo = downloadInfo;
+        this.multipleFileEnsEMBLBioMartUniProtRetriever = multipleFileEnsEMBLBioMartUniProtRetriever;
+        this.multipleFileEnsEMBLBioMartOtherIdentifierRetriever = multipleFileEnsEMBLBioMartOtherIdentifierRetriever;
+    }
+
+    // The other identifier files are downloaded even when a UniProt file fails, and the reverse
     @Override
     public void downloadFiles() throws IOException {
-        this.multipleFileEnsEMBLBioMartUniProtRetriever.downloadFiles();
-        this.multipleFileEnsEMBLBioMartOtherIdentifierRetriever.downloadFiles();
+        DownloadFailures downloadFailures = new DownloadFailures();
+        downloadFailures.run("EnsEMBL BioMart UniProt files",
+            this.multipleFileEnsEMBLBioMartUniProtRetriever::downloadFiles);
+        downloadFailures.run("EnsEMBL BioMart other identifier files",
+            this.multipleFileEnsEMBLBioMartOtherIdentifierRetriever::downloadFiles);
+        downloadFailures.throwIfAny();
     }
 
     @Override

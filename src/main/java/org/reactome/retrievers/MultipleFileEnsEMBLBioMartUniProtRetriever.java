@@ -26,11 +26,25 @@ public class MultipleFileEnsEMBLBioMartUniProtRetriever implements Retriever {
         }
     }
 
+    // Tests give it retrievers that answer without querying BioMart
+    MultipleFileEnsEMBLBioMartUniProtRetriever(
+        DownloadInfo downloadInfo, List<EnsEMBLBioMartUniProtRetriever> ensEMBLBioMartUniProtRetrievers) {
+
+        this.downloadInfo = downloadInfo;
+        this.ensEMBLBioMartUniProtRetrievers = ensEMBLBioMartUniProtRetrievers;
+    }
+
+    // Every species is tried even when one fails, so one species' failure never keeps the others' files stale
     @Override
     public void downloadFiles() throws IOException {
+        DownloadFailures downloadFailures = new DownloadFailures();
         for (EnsEMBLBioMartUniProtRetriever ensEMBLBioMartUniProtRetriever : this.ensEMBLBioMartUniProtRetrievers) {
-            ensEMBLBioMartUniProtRetriever.downloadFileIfNeeded();
+            downloadFailures.run(
+                ensEMBLBioMartUniProtRetriever.getDownloadable().getLocalFileName(),
+                ensEMBLBioMartUniProtRetriever::downloadFileIfNeeded
+            );
         }
+        downloadFailures.throwIfAny();
     }
 
     @Override

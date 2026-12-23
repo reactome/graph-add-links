@@ -26,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.*;
 public class EnsEMBLBioMartOtherIdentifiersRetrieverTest {
 
     private static final String SPECIES = "hsapiens";
-    private static final String LOCAL_FILE_NAME = "biomart/hsapiens_microarray_go_ncbi_ids";
     private static final List<String> MICROARRAY_TYPES = Arrays.asList("affy_hg_u133a", "illumina_humanht_12_v4");
     private static final List<String> SEARCH_TERMS = Arrays.asList("go_id", "entrezgene_id");
     private static final String PREVIOUS_ROW = "ENSG0\tENST0\tENSP0\tOLD";
@@ -79,6 +78,23 @@ public class EnsEMBLBioMartOtherIdentifiersRetrieverTest {
         assertEquals(MICROARRAY_TYPES.size() + SEARCH_TERMS.size(), savedRows.size());
     }
 
+    @Test
+    public void everySpeciesIsTriedWhenOneFails() throws IOException {
+        // As when BioMart has no rows with an identifier for one species, or its query fails
+        MultipleFileEnsEMBLBioMartOtherIdentifierRetriever multipleFileRetriever =
+            new MultipleFileEnsEMBLBioMartOtherIdentifierRetriever(new DownloadInfo("OtherIdentifiers"), Arrays.asList(
+                getRetriever("btaurus", false), getRetriever("celegans", true), getRetriever("drerio", false)
+            ));
+
+        IOException e = assertThrows(IOException.class, multipleFileRetriever::downloadFiles);
+
+        assertTrue(e.getMessage().contains("1 of 3"), e.getMessage());
+        assertTrue(e.getMessage().contains("celegans_microarray_go_ncbi_ids"), e.getMessage());
+        assertTrue(Files.exists(getLocalFilePath("btaurus")));
+        assertFalse(Files.exists(getLocalFilePath("celegans")));
+        assertTrue(Files.exists(getLocalFilePath("drerio")), "the species after the failed one is still downloaded");
+    }
+
     private void writePreviousFile(Instant lastModified) throws IOException {
         Files.createDirectories(getLocalFilePath().getParent());
         Files.write(getLocalFilePath(), Collections.singletonList(PREVIOUS_ROW));
@@ -92,8 +108,12 @@ public class EnsEMBLBioMartOtherIdentifiersRetrieverTest {
     }
 
     private EnsEMBLBioMartOtherIdentifiersRetriever getRetriever() {
+        return getRetriever(SPECIES, false);
+    }
+
+    private EnsEMBLBioMartOtherIdentifiersRetriever getRetriever(String species, boolean queriesFail) {
         DownloadInfo.Downloadable downloadable = TestDownloadables.createBioMart(
-            "OtherIdentifiers", SPECIES, SEARCH_TERMS, LOCAL_FILE_NAME, this.downloadDirectory
+            "OtherIdentifiers", species, SEARCH_TERMS, getLocalFileName(species), this.downloadDirectory
         );
         return new EnsEMBLBioMartOtherIdentifiersRetriever(downloadable) {
             @Override
@@ -102,9 +122,12 @@ public class EnsEMBLBioMartOtherIdentifiersRetrieverTest {
             }
 
             @Override
-            protected List<String> queryBioMart(String bioMartSpeciesName, String searchTerm) {
-                assertEquals(SPECIES, bioMartSpeciesName);
+            protected List<String> queryBioMart(String bioMartSpeciesName, String searchTerm) throws IOException {
+                assertEquals(species, bioMartSpeciesName);
                 queriedSearchTerms.add(searchTerm);
+                if (queriesFail) {
+                    throw new IOException("EnsEMBL BioMart query " + species + "/" + searchTerm + " failed");
+                }
                 return Collections.singletonList(rowFor(searchTerm));
             }
         };
@@ -115,6 +138,14 @@ public class EnsEMBLBioMartOtherIdentifiersRetrieverTest {
     }
 
     private Path getLocalFilePath() {
-        return this.downloadDirectory.resolve(LOCAL_FILE_NAME);
+        return getLocalFilePath(SPECIES);
+    }
+
+    private Path getLocalFilePath(String species) {
+        return this.downloadDirectory.resolve(getLocalFileName(species));
+    }
+
+    private static String getLocalFileName(String species) {
+        return "biomart/" + species + "_microarray_go_ncbi_ids";
     }
 }

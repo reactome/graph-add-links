@@ -1,6 +1,7 @@
 package org.reactome.resource.otheridentifiers.helpers;
 
 import org.reactome.DownloadInfo;
+import org.reactome.retrievers.DownloadFailures;
 import org.reactome.retrievers.Retriever;
 
 import java.io.IOException;
@@ -35,13 +36,19 @@ public class MultipleFileEnsEMBLBioMartOtherIdentifierRetriever implements Retri
         this.ensEMBLBioMartOtherIdentifiersRetrievers = ensEMBLBioMartOtherIdentifiersRetrievers;
     }
 
+    // Every species is tried even when one fails, so one species' failure never keeps the others' files stale
     @Override
     public void downloadFiles() throws IOException {
+        DownloadFailures downloadFailures = new DownloadFailures();
         for (EnsEMBLBioMartOtherIdentifiersRetriever ensEMBLBioMartOtherIdentifiersRetriever :
             this.ensEMBLBioMartOtherIdentifiersRetrievers) {
 
-            ensEMBLBioMartOtherIdentifiersRetriever.downloadFileIfNeeded();
+            downloadFailures.run(
+                ensEMBLBioMartOtherIdentifiersRetriever.getFilePath().getFileName().toString(),
+                ensEMBLBioMartOtherIdentifiersRetriever::downloadFileIfNeeded
+            );
         }
+        downloadFailures.throwIfAny();
     }
 
     @Override
