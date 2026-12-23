@@ -27,6 +27,14 @@ public class MultipleFileEnsEMBLBioMartOtherIdentifierRetriever implements Retri
         }
     }
 
+    // Tests give it retrievers that answer without querying BioMart
+    MultipleFileEnsEMBLBioMartOtherIdentifierRetriever(
+        DownloadInfo downloadInfo, List<EnsEMBLBioMartOtherIdentifiersRetriever> ensEMBLBioMartOtherIdentifiersRetrievers) {
+
+        this.downloadInfo = downloadInfo;
+        this.ensEMBLBioMartOtherIdentifiersRetrievers = ensEMBLBioMartOtherIdentifiersRetrievers;
+    }
+
     @Override
     public void downloadFiles() throws IOException {
         for (EnsEMBLBioMartOtherIdentifiersRetriever ensEMBLBioMartOtherIdentifiersRetriever :

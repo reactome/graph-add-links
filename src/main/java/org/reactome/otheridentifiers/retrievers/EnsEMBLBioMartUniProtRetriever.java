@@ -1,13 +1,14 @@
 package org.reactome.otheridentifiers.retrievers;
 
 import org.reactome.DownloadInfo;
+import org.reactome.otheridentifiers.EnsEMBLBioMartUtils;
 import org.reactome.retrievers.SingleRetriever;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.reactome.otheridentifiers.EnsEMBLBioMartUtils.*;
+import static org.reactome.otheridentifiers.EnsEMBLBioMartUtils.saveFile;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -26,5 +27,10 @@ public class EnsEMBLBioMartUniProtRetriever extends SingleRetriever {
             bioMartResponses.addAll(queryBioMart(getDownloadable().getSpecies(), uniProtSearchTerm));
         }
         saveFile(getDownloadable().getLocalFilePath(), bioMartResponses);
+    }
+
+    // Tests override this to answer without querying BioMart
+    protected List<String> queryBioMart(String bioMartSpeciesName, String searchTerm) throws IOException {
+        return EnsEMBLBioMartUtils.queryBioMart(bioMartSpeciesName, searchTerm);
     }
 }

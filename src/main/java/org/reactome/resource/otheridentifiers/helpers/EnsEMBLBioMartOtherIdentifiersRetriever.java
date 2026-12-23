@@ -1,6 +1,7 @@
 package org.reactome.resource.otheridentifiers.helpers;
 
 import org.reactome.DownloadInfo;
+import org.reactome.otheridentifiers.EnsEMBLBioMartUtils;
 import org.reactome.retrievers.SingleRetriever;
 
 import java.io.IOException;
@@ -31,6 +32,11 @@ public class EnsEMBLBioMartOtherIdentifiersRetriever extends SingleRetriever {
         saveFile(getFilePath(), bioMartResponses);
     }
 
+    // Tests override this to answer without querying BioMart
+    protected List<String> queryBioMart(String bioMartSpeciesName, String searchTerm) throws IOException {
+        return EnsEMBLBioMartUtils.queryBioMart(bioMartSpeciesName, searchTerm);
+    }
+
     // The configured local file, which downloadFileIfNeeded() checks for freshness
     public Path getFilePath() {
         return getDownloadable().getLocalFilePath();
@@ -43,7 +49,8 @@ public class EnsEMBLBioMartOtherIdentifiersRetriever extends SingleRetriever {
         return otherIdentifierSearchTerms;
     }
 
-    private List<String> getMicroarrayTypesBySpecies() throws IOException {
+    // Tests override this to answer without querying BioMart
+    protected List<String> getMicroarrayTypesBySpecies() throws IOException {
         return getContentFromURL(getMicroarrayTypesURL());
     }
 
