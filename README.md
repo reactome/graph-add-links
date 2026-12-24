@@ -23,6 +23,8 @@ The following are the resources linked to by Reactome (as of July 2025):
 - EnsEMBLGene
 - EnsEMBLProtein
 - EnsEMBLTranscript
+- ENZYME
+- ExplorEnz
 - FlyBase
 - GTPLigands
 - GTPTargets
@@ -32,7 +34,6 @@ The following are the resources linked to by Reactome (as of July 2025):
 - HMDBMetabolite
 - HMDBProtein
 - HPA
-- IntEnz
 - KEGG
 - MGI
 - Monarch
@@ -120,13 +121,15 @@ into simple TSV/CSV files for easier parsing by their file processors.
 
 This file contains the location of where resource files will be downloaded.  It also contains any properties
 needed to access resource files such as usernames and passwords.  Currently, one resource (COSMIC)
-requires credentials to be able to access their data.  The username and password credentials to connect to a
+requires credentials to be able to access its data, and the Guide to Pharmacology downloads (used by GTPLigands,
+GTPTargets and PharmacoDB) require an API key, which is sent in the "GTP-API-Key" request header.  The username and password credentials to connect to a
 running graph database are also required (Currently, a BOLT port of 7687 and host of "localhost" is assumed).
 The config.properties file expects the following:
 
 	downloadDirectory=<location_for_retrieved_mapping_data>
 	cosmicUser=<username>
 	cosmicPassword=<password>
+	gtpApiKey=<guide_to_pharmacology_api_key>
 	neo4jUserName=<username>
 	neo4jPassword=<password>
 	personId=<personDbId>
