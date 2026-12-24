@@ -32,7 +32,7 @@ public class OrphanetFileProcessor implements FileProcessor {
         transformOrphanetXML();
 
         if (this.uniProtToResourceIdentifiers == null || this.uniProtToResourceIdentifiers.isEmpty()) {
-            this.uniProtToResourceIdentifiers = new HashMap<>();
+            Map<String, Set<String>> uniProtToOrphanet = new HashMap<>();
 
             Files.readAllLines(getTransformedFilePath()).forEach(line -> {
                 String[] lineColumns = line.split(",");
@@ -42,11 +42,18 @@ public class OrphanetFileProcessor implements FileProcessor {
                     String uniProtId = lineColumns[2];
 
                     if (!uniProtId.isEmpty() && !orphanetId.isEmpty()) {
-                        this.uniProtToResourceIdentifiers.computeIfAbsent(
-                            uniProtId, k -> new HashSet<>()).add(orphanetId);
+                        uniProtToOrphanet.computeIfAbsent(uniProtId, k -> new HashSet<>()).add(orphanetId);
                     }
                 }
             });
+
+            // An Orphanet file whose layout has changed transforms to nothing: refuse it rather than
+            // report that there is nothing to insert.
+            if (uniProtToOrphanet.isEmpty()) {
+                throw new IllegalStateException("No Reactome UniProt reference maps to an Orphanet gene in "
+                    + getFilePath() + "; has the layout of Orphanet's genes file (en_product6.xml) changed?");
+            }
+            this.uniProtToResourceIdentifiers = uniProtToOrphanet;
         }
 
         return this.uniProtToResourceIdentifiers;
