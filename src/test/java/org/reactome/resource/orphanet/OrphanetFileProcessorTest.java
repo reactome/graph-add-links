@@ -128,7 +128,22 @@ public class OrphanetFileProcessorTest {
 
         IllegalStateException e = assertThrows(IllegalStateException.class,
             () -> new OrphanetFileProcessor(file).getSourceToResourceIdentifiers());
-        assertTrue(e.getMessage().contains(String.valueOf(OrphanetFileProcessor.MINIMUM_PAIRS - 1)), e.getMessage());
+        assertTrue(e.getMessage().contains(
+            "Only " + (OrphanetFileProcessor.MINIMUM_PAIRS - 1) + " gene symbol to UniProt pair(s)"), e.getMessage());
+    }
+
+    @Test
+    public void theMinimumCountsPairsNotUniProtIdentifiers() throws IOException {
+        // One UniProt accession shared by two genes (as Q16637 is by SMN1 and SMN2): the minimum number of pairs,
+        // over one UniProt identifier fewer.
+        String[] genes = Arrays.copyOf(genes(OrphanetFileProcessor.MINIMUM_PAIRS - 1), OrphanetFileProcessor.MINIMUM_PAIRS);
+        genes[genes.length - 1] = gene("G0-PARALOG", ref("Reactome", "P00000"));
+        Path file = write(disorder(genes));
+
+        Map<String, Set<String>> result = new OrphanetFileProcessor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(OrphanetFileProcessor.MINIMUM_PAIRS - 1, result.size());
+        assertEquals(set("G0", "G0-PARALOG"), result.get("P00000"));
     }
 
     @Test

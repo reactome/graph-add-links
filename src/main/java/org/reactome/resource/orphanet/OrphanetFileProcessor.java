@@ -65,9 +65,9 @@ public class OrphanetFileProcessor implements FileProcessor {
             // refuse it rather than report that there is nothing, or little, to insert.
             int pairs = uniProtToOrphanet.values().stream().mapToInt(Set::size).sum();
             if (pairs < this.minimumPairs) {
-                throw new IllegalStateException("Only " + pairs + " Reactome UniProt reference(s) map to an Orphanet"
-                    + " gene in " + getFilePath() + ", fewer than the " + this.minimumPairs + " expected; has the"
-                    + " layout of Orphanet's genes file (en_product6.xml) changed?");
+                throw new IllegalStateException("Only " + pairs + " gene symbol to UniProt pair(s) were read from "
+                    + getFilePath() + ", fewer than the " + this.minimumPairs + " expected; has the layout of"
+                    + " Orphanet's genes file (en_product6.xml) changed?");
             }
             this.uniProtToResourceIdentifiers = uniProtToOrphanet;
         }
