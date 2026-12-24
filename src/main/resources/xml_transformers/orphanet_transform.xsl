@@ -9,7 +9,7 @@
 	<!-- Orphanet's genes file (en_product6.xml) lists each gene under every disorder it is associated with,
 	     so the same gene appears many times; the file processor removes the duplicate rows. -->
 	<xsl:template match="Gene[Smb]">
-		<xsl:variable name="symbol" select="Smb"/>
+		<xsl:variable name="symbol" select="normalize-space(Smb)"/>
 		<!-- Only interested in Reactome references that are UniProt accessions (skip Reactome stable ids). -->
 		<xsl:for-each select="GeneExternalReferenceSourceAssociationList/GeneExternalReferenceSourceAssociation
 			[ExternalReferenceSource/Source='Reactome'][not(starts-with(Reference, 'R-'))]">

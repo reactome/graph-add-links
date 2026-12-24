@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -39,7 +40,7 @@ public class OrphanetFileProcessorTest {
             )
         );
 
-        Map<String, Set<String>> result = new OrphanetFileProcessor(file).getSourceToResourceIdentifiers();
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
 
         assertEquals(set("AK9"), result.get("Q5TCS8"));
         assertEquals(set("CHRND"), result.get("Q07001"));
@@ -50,7 +51,7 @@ public class OrphanetFileProcessorTest {
     public void keepsEveryReactomeReferenceOfAGene() throws IOException {
         Path file = write(disorder(gene("TOR1AIP1", ref("Reactome", "Q5JTV8"), ref("Reactome", "Q5JTV8-2"))));
 
-        Map<String, Set<String>> result = new OrphanetFileProcessor(file).getSourceToResourceIdentifiers();
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
 
         assertEquals(set("Q5JTV8", "Q5JTV8-2"), result.keySet());
     }
@@ -59,7 +60,7 @@ public class OrphanetFileProcessorTest {
     public void skipsReactomeStableIdentifiers() throws IOException {
         Path file = write(disorder(gene("AGA", ref("Reactome", "R-HSA-6788784"), ref("Reactome", "P20933"))));
 
-        Map<String, Set<String>> result = new OrphanetFileProcessor(file).getSourceToResourceIdentifiers();
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
 
         assertEquals(set("P20933"), result.keySet());
     }
@@ -71,7 +72,7 @@ public class OrphanetFileProcessorTest {
             disorder(gene("CHRND", ref("Reactome", "Q07001")))
         );
 
-        Map<String, Set<String>> result = new OrphanetFileProcessor(file).getSourceToResourceIdentifiers();
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
 
         assertEquals(Collections.singletonMap("Q07001", set("CHRND")), result);
     }
@@ -81,7 +82,7 @@ public class OrphanetFileProcessorTest {
         Path file = write(disorder(gene("AK9", ref("SwissProt", "Q5TCS8"), ref("Reactome", "R-HSA-6788784"))));
 
         assertThrows(IllegalStateException.class,
-            () -> new OrphanetFileProcessor(file).getSourceToResourceIdentifiers());
+            () -> processor(file).getSourceToResourceIdentifiers());
     }
 
     @Test
@@ -95,7 +96,7 @@ public class OrphanetFileProcessorTest {
             "</Gene></GeneList></JDBOR>"));
 
         assertThrows(IllegalStateException.class,
-            () -> new OrphanetFileProcessor(file).getSourceToResourceIdentifiers());
+            () -> processor(file).getSourceToResourceIdentifiers());
     }
 
     @Test
@@ -103,7 +104,53 @@ public class OrphanetFileProcessorTest {
         Path file = writeRaw("<html><body><h1>404 Not Found</h1><p>The page<br>was not found</p></body></html>");
 
         assertThrows(RuntimeException.class,
+            () -> processor(file).getSourceToResourceIdentifiers());
+    }
+
+    @Test
+    public void trimsWhitespaceAroundTheGeneSymbol() throws IOException {
+        Path file = write(disorder(gene("\n      CHRND  \n    ", ref("Reactome", "Q07001"))));
+
+        assertEquals(set("CHRND"), processor(file).getSourceToResourceIdentifiers().get("Q07001"));
+    }
+
+    @Test
+    public void acceptsAFileWithTheMinimumNumberOfPairs() throws IOException {
+        Path file = write(disorder(genes(OrphanetFileProcessor.MINIMUM_PAIRS)));
+
+        assertEquals(OrphanetFileProcessor.MINIMUM_PAIRS,
+            new OrphanetFileProcessor(file).getSourceToResourceIdentifiers().size());
+    }
+
+    @Test
+    public void refusesAFileWithFewerPairsThanTheMinimum() throws IOException {
+        Path file = write(disorder(genes(OrphanetFileProcessor.MINIMUM_PAIRS - 1)));
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
             () -> new OrphanetFileProcessor(file).getSourceToResourceIdentifiers());
+        assertTrue(e.getMessage().contains(String.valueOf(OrphanetFileProcessor.MINIMUM_PAIRS - 1)), e.getMessage());
+    }
+
+    @Test
+    public void aGeneRepeatedUnderSeveralDisordersCountsOnceTowardsTheMinimum() throws IOException {
+        String[] disorders = new String[OrphanetFileProcessor.MINIMUM_PAIRS];
+        Arrays.fill(disorders, disorder(gene("CHRND", ref("Reactome", "Q07001"))));
+        Path file = write(disorders);
+
+        assertThrows(IllegalStateException.class,
+            () -> new OrphanetFileProcessor(file).getSourceToResourceIdentifiers());
+    }
+
+    /** A processor that accepts any file mapping at least one pair, for tests of the mapping itself. */
+    private static OrphanetFileProcessor processor(Path file) {
+        return new OrphanetFileProcessor(file, 1);
+    }
+
+    /** Distinct genes G0, G1, ..., each with one Reactome UniProt reference. */
+    private static String[] genes(int count) {
+        return IntStream.range(0, count)
+            .mapToObj(i -> gene("G" + i, ref("Reactome", String.format("P%05d", i))))
+            .toArray(String[]::new);
     }
 
     /** The XML of a disorder as en_product6.xml lists it, with its genes. */
