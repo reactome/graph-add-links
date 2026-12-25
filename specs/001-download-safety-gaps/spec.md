@@ -1,0 +1,399 @@
+# Feature Specification: Close download and linking safety gaps
+
+**Feature Branch**: `001-download-safety-gaps`
+
+**Created**: 2026-12-22
+
+**Status**: Draft
+
+**Input**: User description: "Fix four existing safety gaps in graph-add-links that can produce wrong or stale cross-reference links or hide failures. (1) COSMIC gene matching: link a human UniProt ReferenceGeneProduct to COSMIC only when its primary (first) gene name is a COSMIC gene symbol, not through synonyms (today TADA2A is linked via its synonym ADA2, which COSMIC uses for a different gene). This part is done last, after PR #20 (COSMIC genes file) merges, because it changes COSMICFileProcessor, which that PR rewrites. (2) Error pages saved as the file: a download whose HTTP status is not success, a redirect that is not followed, or a chunked response that ends early must not be saved as the resource's file; the previous good file stays. (3) Failed refreshes not reported: when a resource fails to download, the run must report it and end with a non-zero exit status instead of only logging and exiting 0; the list of resources to retry, filled from a parallel stream, must be thread-safe. (4) Unchecked -r resource names: an unknown resource name given with -r must be refused up front with a message listing the valid names, instead of a ClassNotFoundException."
+
+**Extended 2026-12-24** with the rest of issue #26 (User Stories 5 and 6): every
+download is written in full or not at all, and every resource refuses a file that maps
+nothing or far too little.
+
+The first four gaps (User Stories 1–4) were found while reviewing PR #20 and are listed
+as follow-ups in its description. The last two (User Stories 5 and 6) come from issue
+#26. All but one break constitution principle I ("A wrong link is worse than a missing
+one"): COSMIC synonym matching makes wrong links, and error pages, unreported failed
+refreshes, partly written downloads and files that map nothing let a stale or broken
+file be used without anyone being told. Unchecked `-r` names only give a confusing error.
+
+## Clarifications
+
+### Session 2026-12-24
+
+- Q: When a resource's file maps some links but suspiciously few, what number should
+  decide that it is "too few" and refuse it? → A: A fixed number per resource, stored
+  with the resource (as Orphanet's 1,000 pairs), set well below today's count (about
+  half of it), and changed by hand when a resource genuinely shrinks.
+
+## User Scenarios & Testing *(mandatory)*
+
+The users are the release team who run the pipeline (by hand or from Jenkins) before
+each Reactome release, and the readers who follow the links it inserts.
+
+### User Story 1 - A failed download never replaces the last good file (Priority: P1)
+
+A release manager runs the downloads. One resource's server answers with an error
+page (a 404, a 500, or a login page behind a redirect) or the connection drops partway
+through a response whose length was not announced. Today that page or partial body can
+be saved as the resource's file, then processed and inserted as if it were real data.
+After this change the download is refused, the previous good file is left as it was,
+and the resource counts as failed.
+
+**Why this priority**: it is the path by which wrong or missing links reach readers
+without anyone noticing, and it affects every resource that uses the shared download.
+
+**Independent Test**: against a local test server, answer a download with each of: a
+non-success status, a redirect, and a body cut short without a length; check the
+resource's existing file is unchanged and the download reports a failure.
+
+**Acceptance Scenarios**:
+
+1. **Given** a resource with a good file already downloaded, **When** its server
+   answers with a client or server error status (4xx or 5xx), **Then** the download
+   fails, the existing file is unchanged, and no partial file is left behind.
+2. **Given** the same, **When** its server answers with a redirect that the download
+   does not follow, **Then** the download fails naming the status (and where it was
+   sent, without credentials or signed query strings), and the existing file is
+   unchanged.
+3. **Given** the same, **When** the server's response has no announced length and the
+   connection ends before the response is complete, **Then** the download fails and
+   the existing file is unchanged.
+4. **Given** a resource with no previous file, **When** any of the above happens,
+   **Then** no file is created for it.
+5. **Given** a normal successful response, **When** the resource is downloaded,
+   **Then** it is saved exactly as before this change.
+
+---
+
+### User Story 2 - A failed refresh is reported and fails the run (Priority: P1)
+
+A release manager (or Jenkins) runs the downloads. One resource still fails after all
+its retries. Today the run logs a line and exits with success, so Jenkins shows green
+and the insertion step later uses that resource's old file. After this change the run
+ends with a summary naming every resource that could not be refreshed and exits with a
+failure status.
+
+**Why this priority**: without it, User Story 1 only moves the problem: a refused
+download is still invisible unless someone reads the whole log.
+
+**Independent Test**: run the download step for two resources where one always fails;
+check the other is downloaded, the summary names the failed one, and the exit status is
+not zero.
+
+**Acceptance Scenarios**:
+
+1. **Given** several resources, **When** one fails on every attempt, **Then** the
+   others are still downloaded, the run ends with a message naming the failed resource
+   and the reason for its last failure, and the exit status is not zero.
+2. **Given** several resources, **When** one fails at first but succeeds on a retry,
+   **Then** the run succeeds (exit status zero) and the log notes the retry.
+3. **Given** downloads and insertions in the same run, **When** a resource's download
+   fails on every attempt, **Then** that resource is not inserted from its old file;
+   the other resources are still inserted, and the run still exits with a failure
+   status.
+4. **Given** many resources downloading at once, **When** several fail at the same
+   moment, **Then** every one of them is retried and reported (none is lost).
+5. **Given** an insertion that fails, **When** the run ends, **Then** the exit status
+   is not zero (as today).
+
+---
+
+### User Story 3 - An unknown resource name is refused up front (Priority: P2)
+
+A release manager types a resource name with a typo, such as `-r COMSIC`. Today the run
+starts and fails with a `ClassNotFoundException` about a class name built from the typo.
+After this change the run stops before doing anything, says which names are unknown, and
+lists the valid ones.
+
+**Why this priority**: it wastes time and confuses, but it cannot make a wrong link.
+
+**Independent Test**: run with `-r COMSIC` and with `-r COSMIC,Nope`; check nothing is
+downloaded or inserted, the message names the unknown names and lists the valid ones,
+and the exit status is not zero.
+
+**Acceptance Scenarios**:
+
+1. **Given** `-r` with one unknown name, **When** the run starts, **Then** it stops
+   before any download or insertion, names the unknown name, lists the supported names
+   (as `-l` does), and exits with a failure status.
+2. **Given** `-r` with a mix of known and unknown names, **When** the run starts,
+   **Then** it stops in the same way and runs none of them.
+3. **Given** `-r` with a known name in a different case (`cosmic`), **When** the run
+   starts, **Then** it is refused like any unknown name, and the message suggests the
+   correctly cased name.
+4. **Given** `-r` with only known names, **When** the run starts, **Then** it runs as
+   before.
+
+---
+
+### User Story 4 - COSMIC links match on the primary gene name only (Priority: P3)
+
+A reader follows a COSMIC link from a human protein in Reactome. Today a protein can be
+linked through any of its gene name synonyms, so TADA2A is linked to COSMIC's ADA2
+page, which is a different gene. After this change a protein is linked to COSMIC only
+when its primary gene name (the first one listed for it) is a COSMIC gene symbol, and
+the link uses that name.
+
+**Why this priority**: it fixes real wrong links. It had to wait for PR #20, which
+rewrote the COSMIC processing; #20 merged on 2026-12-23, so it can now be done.
+
+**Independent Test**: process a small COSMIC genes file against proteins whose primary
+names and synonyms are known; check that only primary-name matches are linked.
+
+**Acceptance Scenarios**:
+
+1. **Given** a protein whose primary gene name is a COSMIC symbol, **When** COSMIC is
+   processed, **Then** it is linked to that symbol only, even if a synonym is also a
+   COSMIC symbol.
+2. **Given** a protein whose primary gene name is not a COSMIC symbol but a synonym
+   is, **When** COSMIC is processed, **Then** it is not linked.
+3. **Given** a protein with no gene names, **When** COSMIC is processed, **Then** it is
+   not linked.
+4. **Given** a UniProt accession shared by several human proteins in Reactome with
+   different primary names, **When** COSMIC is processed, **Then** each primary name
+   that is a COSMIC symbol is linked, and no synonym is.
+5. **Given** a COSMIC file in which no primary gene name matches, **When** COSMIC is
+   processed, **Then** it fails as it does today for a file that maps nothing.
+
+---
+
+### User Story 5 - Every download is written in full or not at all (Priority: P1)
+
+*Added 2026-12-24 from issue #26.*
+
+A release manager runs the downloads and one is interrupted partway: the connection
+drops, the server stops answering, or the process is stopped. The shared download and
+most resource-specific ones already write to a temporary file and move it into place
+only when complete. The UniProt mapping downloads do not: they write the file a batch
+at a time, so an interruption leaves a short file that looks complete. Because that
+file is under 2 days old, the next run skips the download and uses it. After this
+change every download either replaces the file whole or leaves the previous one.
+
+**Why this priority**: a short file is processed and inserted without any error, so
+links go missing for a whole release and nobody is told (constitution I).
+
+**Independent Test**: make each download that writes its own file fail after part of
+its content is written; check the previous file is unchanged, no partial file is where
+processing reads, and a rerun downloads again instead of skipping.
+
+**Acceptance Scenarios**:
+
+1. **Given** a resource with a good file already downloaded, **When** its download
+   fails after writing part of the new content, **Then** the previous file is
+   unchanged and the download counts as failed.
+2. **Given** a resource with no previous file, **When** its download fails partway,
+   **Then** no file is created for it.
+3. **Given** a download failed partway, **When** the run is started again within 2
+   days, **Then** the resource is downloaded again rather than skipped as fresh.
+4. **Given** a download that succeeds, **When** it is saved, **Then** the file has the
+   same content and permissions as before this change.
+
+---
+
+### User Story 6 - A file that maps nothing, or far too little, is refused (Priority: P2)
+
+*Added 2026-12-24 from issue #26.*
+
+A resource changes its file format, or its server returns an empty answer or an error
+page with a success status (see #17 and #22). The file downloads without error, its
+processor finds nothing it recognises, and the resource is inserted with zero links;
+the run succeeds. This cost two releases of HGNC links (#24). HGNC, VGNC, COSMIC,
+Orphanet, PharmacoDB, OtherIdentifiers, ENZYME, ExplorEnz and most ZINC resources
+already refuse a file that maps nothing; about 40 other resources do not. After this
+change every resource refuses a file that maps nothing, and one that maps far fewer
+links than expected, and the run reports it as failed.
+
+**Why this priority**: it catches what User Stories 1 and 5 cannot: a file that
+arrived whole and with a success status, but is not the data.
+
+**Independent Test**: for each resource, process an empty file, a file with only the
+header, and a small HTML error page; check each is refused with a message naming the
+resource and the file, and nothing is inserted for it.
+
+**Acceptance Scenarios**:
+
+1. **Given** any resource, **When** its file is empty, has only a header, or is an HTML
+   page, **Then** processing fails naming the resource and the file, and none of its
+   links is inserted.
+2. **Given** any resource, **When** its file maps fewer links than that resource's
+   minimum, **Then** processing fails, giving the count and the minimum.
+3. **Given** a resource refused this way, **When** the run ends, **Then** it is named in
+   the run's failure summary and the exit status is not zero (as in User Story 2).
+4. **Given** a resource whose file maps at least its minimum, **When** it is processed,
+   **Then** it is inserted as before this change.
+
+### Edge Cases
+
+- A redirect that the download already follows on purpose (BioMart's, for example)
+  keeps working; only a redirect left unfollowed is a failure.
+- A success status other than 200 (such as 204 No Content) is a failure for a file
+  download, because it carries no file.
+- A response that announces its length and is cut short already fails today; that stays.
+- An error status from a server whose body is a valid-looking file (a cached copy, say)
+  still fails: the status decides, not the body.
+- A resource that downloads several files fails as a whole if any of its files fails,
+  and none of its files is replaced by an error page.
+- A resource that was fresh enough to skip (downloaded under 2 days ago) is not a failure.
+- When downloads are run without insertions, the run's failure status alone tells
+  Jenkins the step failed.
+- An empty `-r` value, or one with spaces around a name, is refused with the same message.
+- Error messages name the resource and the HTTP status, never credentials, API keys or
+  signed URLs (constitution IV).
+- A download that writes its file in several steps (a header, then one batch of answers
+  at a time) is treated like any other: a failure at any step leaves the previous file.
+- A download that is stopped outright (the process is killed) leaves at most a temporary
+  file that the processing step never reads, and that the next run does not mistake for
+  a fresh download.
+- A file with a header line and no data maps nothing, and is refused like an empty file.
+- A file in which only blank or malformed lines remain maps nothing, and is refused.
+- A resource that genuinely has very few links still works: its minimum is about half
+  its own count, however small. No resource is left without a minimum except as listed,
+  with its reason, in the plan.
+- A resource that genuinely shrinks below its minimum fails the run until its minimum
+  is lowered by hand; comparing with the previous release's link count is not done.
+- Removing synonym matching drops some COSMIC links that were right (a protein whose
+  primary name differs from COSMIC's symbol for the same gene); the count of links lost
+  is measured and reported in the pull request.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Downloads (User Story 1)**
+
+- **FR-001**: A file download MUST fail, and leave any existing file for the resource
+  unchanged, when the server's final answer has a status other than success with a body
+  (200, or 206 where a partial download was asked for).
+- **FR-002**: A file download MUST fail when the server answers with a redirect that is
+  not followed, naming the status and the target host only.
+- **FR-003**: A file download MUST fail when the connection ends before the response is
+  complete, whether or not the server announced its length.
+- **FR-004**: A failed download MUST leave no partial or temporary file where the
+  processing step would read it.
+- **FR-005**: These checks MUST apply to every resource that uses the shared download,
+  and to resource-specific downloads that read an HTTP response into a file, unless a
+  resource is listed as an exception with its reason in the plan.
+
+**Failed refreshes (User Story 2)**
+
+- **FR-006**: After all retries, the run MUST log one summary naming each resource that
+  could not be downloaded and the reason for its last failure.
+- **FR-007**: The run MUST exit with a non-zero status when any resource could not be
+  downloaded or inserted.
+- **FR-008**: When downloads and insertions run together, a resource whose download
+  failed MUST NOT be inserted; the other resources MUST still be processed.
+- **FR-009**: Recording which resources failed MUST be safe while resources download in
+  parallel: no failure may be lost or recorded wrongly.
+- **FR-010**: The number of attempts per resource MUST stay as it is today, and be
+  stated in the log.
+
+**Resource names (User Story 3)**
+
+- **FR-011**: Before any download or insertion, the run MUST check every `-r` name
+  against the supported resource names.
+- **FR-012**: If any name is unknown, the run MUST stop, name each unknown name, list the
+  supported names, suggest a supported name that differs only in case if there is one,
+  and exit with a non-zero status.
+
+**COSMIC matching (User Story 4)**
+
+- **FR-013**: A human protein MUST be linked to COSMIC only when its primary gene name
+  is a COSMIC gene symbol, and the link MUST use that name.
+- **FR-014**: Gene name synonyms MUST NOT be used to make COSMIC links.
+- **FR-015**: COSMIC processing MUST still fail when no protein maps, as it does after
+  PR #20.
+- **FR-016**: The pull request for this story MUST report, from a Reactome graph
+  database, how many COSMIC links the change removes and adds, with a sample of each.
+
+**Whole-file downloads (User Story 5)**
+
+- **FR-018**: Every download MUST write its file so that the processing step sees
+  either the previous file or the complete new one, never a partly written file. This
+  includes downloads that build their file in several steps, such as the UniProt
+  mapping downloads.
+- **FR-019**: A failed download MUST NOT leave a file that the next run takes as a
+  fresh download and skips.
+- **FR-020**: A completed download MUST have the same permissions as a file written
+  directly would have.
+
+**Files that map nothing or too little (User Story 6)**
+
+- **FR-021**: Every resource's processing MUST fail when its file maps no source
+  identifier to a resource identifier, naming the resource and the file.
+- **FR-022**: Every resource's processing MUST fail when its file maps fewer
+  source-to-resource identifier pairs than a fixed minimum for that resource, giving
+  the count found and the minimum. Each minimum is set at about half of the resource's
+  count when this feature is built, is kept with the resource, and is changed by hand
+  (in a reviewed pull request) when a resource genuinely shrinks. The check needs no
+  network or graph database access, so it is unit-tested like any processor.
+- **FR-023**: A resource refused under FR-021 or FR-022 MUST count as failed for the
+  run's summary and exit status (FR-006, FR-007), and none of its links may be
+  inserted; the other resources MUST still be processed.
+
+**All stories**
+
+- **FR-017**: No error message or log line added by this feature may contain
+  credentials, API keys or signed URLs.
+
+### Key Entities
+
+- **Resource**: a named external database Reactome links to (COSMIC, HGNC, ...), with a
+  downloaded file, a processor, an entry in the resource list, and a fixed minimum
+  number of identifier pairs its file must map (FR-022).
+- **Download result**: for each resource in a run, succeeded, skipped as fresh, or
+  failed with a reason after a number of attempts.
+- **Gene names of a protein**: an ordered list; the first is its primary (official)
+  name and the rest are synonyms.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: In tests, none of the three failure kinds in User Story 1 (error status,
+  unfollowed redirect, response cut short) ever changes a resource's existing file.
+- **SC-002**: A run in which any resource fails to download or insert ends with a
+  failure status 100% of the time, and its final summary names every failed resource.
+- **SC-003**: In a test with many resources failing at once, every failure is recorded
+  in all of at least 100 repeated runs.
+- **SC-004**: A run with an unknown `-r` name stops within the time it takes to read the
+  resource list, before any network or database access.
+- **SC-005**: After the COSMIC change, none of the links checked from a sample of the
+  links that changed is made through a synonym (TADA2A/ADA2 included), and the
+  number of links removed is known and stated.
+- **SC-006**: Every new test is seen to fail without its change, as CLAUDE.md requires.
+- **SC-007**: In tests, a download interrupted at any point never changes a resource's
+  existing file, for every download that writes its own file.
+- **SC-008**: For every resource, an empty file, a header-only file and an HTML error
+  page are each refused in tests, and none of them leads to an insertion.
+- **SC-009**: On the next release run, no resource is inserted with zero links.
+
+## Assumptions
+
+- **Delivery**: User Stories 1–3 can ship as separate pull requests off main. User Story
+  4 waited for PR #20, which merged on 2026-12-23 (c69ef30); it now works off main
+  like the others. User Stories 5 and 6 (added from
+  issue #26) are independent of the others; User Story 6 can be split across several
+  pull requests by groups of resources.
+- **Issue #26**: User Stories 2, 5 and 6 together close it. Its suggestion "never
+  insert a file the run couldn't refresh unless a flag says so" is met by FR-008 within
+  a run that downloads and inserts. Running insertions alone (`-i`, optionally with
+  `-r`) is the deliberate way to insert an existing file, so no new flag is added.
+- **Primary name**: the first gene name listed on a Reactome ReferenceGeneProduct is
+  its official symbol. The plan checks this against the v98 graph database.
+- **Decision on synonyms** (user's choice, 2026-12-22): primary name only, accepting that
+  some correct synonym-only links will go. Linking through a synonym when it is
+  unambiguous was considered and not chosen.
+- **Stale file and insertions**: when a download fails, inserting the resource from its
+  older file is treated as "silently carried over" (constitution I) and is not done.
+  Running insertions alone (`-i` without `-d`) still uses whatever file is there, as today.
+- **Error pages served with success**: a login or error page served with status 200
+  cannot be told apart from data by the download itself. User Story 6 catches one that
+  maps nothing or fewer links than the resource's minimum, as it would an empty file.
+  Checking each resource's content in full (its columns and format, as HGNC's column
+  check does) is per resource and stays out of scope here.
+- **Retries**: the existing retry count and the 2-day freshness rule are kept.
+- **Exit status**: Jenkins treats a non-zero exit as a failed build; nothing else reads
+  the exit status.

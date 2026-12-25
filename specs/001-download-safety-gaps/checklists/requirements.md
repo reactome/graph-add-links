@@ -1,0 +1,42 @@
+# Specification Quality Checklist: Close download and linking safety gaps
+
+**Purpose**: Validate specification completeness and quality before proceeding to planning
+**Created**: 2026-12-22
+**Feature**: [spec.md](../spec.md)
+
+## Content Quality
+
+- [x] No implementation details (languages, frameworks, APIs)
+- [x] Focused on user value and business needs
+- [x] Written for non-technical stakeholders
+- [x] All mandatory sections completed
+
+## Requirement Completeness
+
+- [x] No [NEEDS CLARIFICATION] markers remain (one open in FR-022, added 2026-12-24)
+- [x] Requirements are testable and unambiguous
+- [x] Success criteria are measurable
+- [x] Success criteria are technology-agnostic (no implementation details)
+- [x] All acceptance scenarios are defined
+- [x] Edge cases are identified
+- [x] Scope is clearly bounded
+- [x] Dependencies and assumptions identified
+
+## Feature Readiness
+
+- [x] All functional requirements have clear acceptance criteria
+- [x] User scenarios cover primary flows
+- [x] Feature meets measurable outcomes defined in Success Criteria
+- [x] No implementation details leak into specification
+
+## Notes
+
+- The users are the release team running a command-line pipeline, so HTTP statuses,
+  exit statuses, `-r` and Jenkins are part of what they see, not implementation
+  details. No class, method or library is named in the requirements.
+- The one open decision (synonyms) was settled by the user before the spec was
+  written: primary gene name only. It is recorded under Assumptions.
+- User Story 4 depended on PR #20, which merged on 2026-12-23 (c69ef30).
+- 2026-12-24: User Stories 5 and 6 (FR-018 to FR-023, SC-007 to SC-009) added from the
+  rest of issue #26. FR-022 leaves open where each resource's minimum link count comes
+  from; settle it with `/speckit-clarify` before `/speckit-plan`.
