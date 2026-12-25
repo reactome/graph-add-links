@@ -92,12 +92,12 @@ should match.
 
 ## Follow-ups proposed
 
-Turned into issues on 2026-12-25, as CLAUDE.md asks. Spec 002 is still to be started
-with `/speckit-specify`.
+Turned into issues on 2026-12-25, as CLAUDE.md asks. Spec 002 is tracked in #50, to be
+started with `/speckit-specify`.
 
 | Proposal | Covers | Kind |
 |---|---|---|
-| **Spec 002: idempotent, checked insertion.** <ul><li>`MERGE` on identifier and reference database;</li><li>decide how links a resource no longer gives are removed;</li><li>make an interrupted load recoverable, and check node and edge counts after each load;</li><li>consume and check every write result, and close the driver before exit;</li><li>decide whether OtherIdentifiers replaces or adds;</li><li>tests that capture the Cypher and parameters.</li></ul> | 1, 2, 3, 4, 10 | Spec (feature-sized: changes how resources are inserted and verified). Not started. |
+| **Spec 002: idempotent, checked insertion.** <ul><li>`MERGE` on identifier and reference database;</li><li>decide how links a resource no longer gives are removed;</li><li>make an interrupted load recoverable, and check node and edge counts after each load;</li><li>consume and check every write result, and close the driver before exit;</li><li>decide whether OtherIdentifiers replaces or adds;</li><li>tests that capture the Cypher and parameters.</li></ul> | 1, 2, 3, 4, 10 | #50, for a spec (feature-sized: it changes how resources are inserted and verified). Finding 3's result checking is also in spec 001 (FR-028). |
 | Fix ComplexPortalSARS and ComplexPortalSARSCov2: implement `getIdentifierNodes()`, or remove them from `identifier-resources.json` and the README until implemented. Reject a null source list with a clear message. | 5 | #45 |
 | Write insertion CSVs with commons-csv (already a dependency), and reject empty or malformed identifiers. Pass Cypher lists as parameters. | 7, 8 | #46 (or folded into spec 002) |
 | Match ReferenceDatabase on a stable key (`resourceIdentifier` or displayName) and fail on more than one match. Filter the ChEBI lookup by reference database, and handle duplicates. | 6, 9 | #47 |
