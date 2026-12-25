@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain (one open in FR-022, added 2026-12-24)
+- [x] No [NEEDS CLARIFICATION] markers remain (FR-022 settled by /speckit-clarify on 2026-12-24)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -38,5 +38,8 @@
   written: primary gene name only. It is recorded under Assumptions.
 - User Story 4 depended on PR #20, which merged on 2026-12-23 (c69ef30).
 - 2026-12-24: User Stories 5 and 6 (FR-018 to FR-023, SC-007 to SC-009) added from the
-  rest of issue #26. FR-022 leaves open where each resource's minimum link count comes
-  from; settle it with `/speckit-clarify` before `/speckit-plan`.
+  rest of issue #26. FR-022's open point (where each minimum comes from) was settled by
+  `/speckit-clarify` the same day: a fixed number per resource.
+- 2026-12-25: FR-024 to FR-028 added after `/speckit-analyze` and the adversarial review
+  of #44; the two decisions (a failed download stops the release; the shared download
+  refuses HTML) are the user's, recorded under Clarifications. Re-checked: 16/16.

@@ -9,19 +9,26 @@ What the release team and Jenkins can rely on after this feature. Options are un
 |---|---|
 | 0 | Every resource asked for was downloaded (or was fresh) and/or inserted, as asked. Also `-h` and `-l`. |
 | 1 | At least one resource failed to download after 4 attempts, or was refused or failed when processed or inserted, or was not inserted because its download failed in this run. |
-| 2 | Usage error: an unknown `-r` name (nothing was run). |
+| 2 | Usage error: an unknown or repeated `-r` name (nothing was run). |
+| 3 | Unexpected error: an exception the run did not handle. |
 
-Any other non-zero status is an unexpected error (an uncaught exception), as today.
+In production (the Jenkins download job), status 1 fails the job before its review and
+archive stages, and the insertion job will not start until the downloads succeed: a
+failed download stops the release (spec, Assumptions, "Release pipeline").
 
 ## `-r` names
 
 - Checked before the configuration file is read and before any download or insertion.
 - Exact, case-sensitive match against the names `-l` lists. Names are not trimmed.
+- A name given more than once is refused like an unknown one (inserting a resource
+  twice would duplicate its links).
+- `-l` keeps printing exactly `Supported Resource Names:` followed by one name per line:
+  `Jenkinsfile-Insertion` parses that output.
 - On any unknown name, standard error gets, and the run exits 2:
 
 ```text
 Unknown resource name(s): COMSIC, cosmic (did you mean COSMIC?)
-Supported resource names:
+Supported Resource Names:
 BioGPSGene
 COSMIC
 ...
@@ -36,8 +43,11 @@ list after it is exactly what `-l` prints.)
   "attempt n of 4".
 - A download fails, leaving the previous file as it was, when the server answers with
   any status but 200, with a redirect that is not followed (the message gives the status
-  and the target's host only), or with a body cut short (announced length or
-  chunked). See [research.md R1–R2](../research.md).
+  and the target's host only), with an HTML page unless the resource's download entry
+  has `"htmlExpected": true`, with no answer within its timeout, or with a body cut
+  short (announced length or chunked). See [research.md R1, R2, R17](../research.md).
+  Exception: Guide to Pharmacology deletes its old file first, so a failure leaves no
+  file (research R3).
 - No file is ever seen partly written; a failed download leaves no `.part` file behind.
 
 ## Insert step (`-i`)
@@ -54,8 +64,12 @@ Refusing HGNC: hgnc_complete_set.txt maps 0 identifier pairs (minimum 21000)
 Refusing COSMIC: cosmic_genes.tsv maps 812 identifier pairs (minimum 9300)
 ```
 
-- A failure processing or inserting one resource no longer stops the others; it is
-  recorded and the run continues.
+- A failure processing or inserting one resource no longer stops the others in the same
+  run; it is recorded and the run continues. A failed write to the graph database fails
+  that resource (FR-028).
+- A failed insertion may leave part of that resource's data in the graph. Recovery is
+  restoring the backup `Jenkinsfile-Insertion` takes before each resource, then
+  resuming; inserting again without restoring duplicates links.
 - `-i` alone inserts whatever files are on disk, as today: that is the deliberate way to
   insert an existing file.
 
@@ -68,10 +82,10 @@ Logged once at the end of every run that downloads or inserts:
 ```text
 Run finished: 51 of 53 resources succeeded.
 Failed:
-  COSMIC   download  4 attempts  HTTP 302 redirect to cog.sanger.ac.uk
+  FlyBase  download  4 attempts  HTTP 302 redirect to ftp.example.org
   HGNC     insert    refused: hgnc_complete_set.txt maps 0 identifier pairs (minimum 21000)
 Not inserted (download failed in this run):
-  COSMIC
+  FlyBase
 ```
 
 Reasons never contain query strings, user info, API keys or passwords.

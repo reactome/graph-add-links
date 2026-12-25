@@ -28,3 +28,12 @@ one required key:
   genuinely shrank) and gives the new measured count. The run never lowers it by itself
   and never compares with the previous release.
 - **New resources**: must add the key in the same pull request; the unit test enforces it.
+
+## `htmlExpected` in a download entry
+
+Each entry in a resource's `"downloads"` array may carry `"htmlExpected": true`
+(default `false`). With `false`, the shared download refuses an answer whose
+`Content-Type` contains `html` (spec FR-025). Set it to `true` only for a download whose
+real file is served as HTML, found by recording every resource's content type in one
+live download run (quickstart §2), and say so in the pull request.
+

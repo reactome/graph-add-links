@@ -12,7 +12,8 @@ its name. Existing fields are unchanged.
 | Field | Type | Rule |
 |---|---|---|
 | name (the key) | string | Exact, case-sensitive; the only valid spellings for `-r` (FR-011). |
-| `downloads` | array | Unchanged. |
+| `downloads` | array | Unchanged, except each entry may now carry `htmlExpected`. |
+| `downloads[].htmlExpected` | boolean | **New, optional, default `false`.** `true` only for a download whose real file is served as HTML; otherwise an HTML answer is refused (FR-025). Set from one live download run (quickstart §2). |
 | `referenceDatabase`, `identifierType` | object, string | Unchanged. |
 | `minimumIdentifierPairs` | integer | **New, required.** At least 1. About half the pair count measured when it is set (R11). Changed only in a reviewed pull request. |
 
@@ -46,8 +47,10 @@ What the run report holds for each resource asked for, by stage.
 | attempts | integer | Downloads only: 1 to 4 (R5). |
 | reason | string | For `FAILED` and `NOT_RUN`: the last failure, passed through `SafeMessages.describe` (no query strings, user info or credentials, FR-017). |
 
-A download skipped because its file is under 2 days old counts as `SUCCEEDED`; the
-retriever logs that it skipped it.
+A download skipped because its file is fresh (not more than 2 whole days old, the code's
+`fileAge.toDays() > 2` rule) counts as `SUCCEEDED`; the retriever logs that it skipped
+it. An insertion is `SUCCEEDED` only once every write it sent has completed without
+error (FR-028).
 
 ### Transitions
 
@@ -58,7 +61,8 @@ DOWNLOAD:  (start) -> attempt n -> SUCCEEDED
 
 INSERT:    download FAILED in this run           -> NOT_RUN
            process -> pair check -> refused      -> FAILED
-                                 -> accepted -> create & insert -> SUCCEEDED / FAILED
+                                 -> accepted -> create & insert -> every write consumed
+                                                -> SUCCEEDED / FAILED
 ```
 
 ## Run report
@@ -78,5 +82,6 @@ Unchanged in shape; the rule is new for two retrievers (FR-018 to FR-020):
 
 - Content is written to `<localName>.<uuid>.part` beside the target, then moved over it
   atomically; on any failure the `.part` file is deleted and the target is untouched.
-- Before writing, stale `<localName>.*.part` files of the same target are deleted.
+- Before writing, stale files of the same target named exactly `<localName>.<UUID>.part`
+  are deleted; no other file is touched.
 - The file gets the permissions a direct write would (process umask), as today.

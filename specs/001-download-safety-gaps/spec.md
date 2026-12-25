@@ -35,6 +35,26 @@ file be used without anyone being told. Unchecked `-r` names only give a confusi
   and scenario 1 aligned with SC-008; an edge case records that every minimum is 1 until
   the measured minimums are set.
 
+### Session 2026-12-25
+
+From the adversarial review of #44.
+
+- Q: Production runs downloads and insertions as separate Jenkins jobs, one resource per
+  insertion run, so FR-008, FR-023 and FR-024 never apply there. How should the release
+  pipeline handle a failed download? → A: The download run exits 1 and the release
+  stops: the download job fails before archiving, and the insertion job refuses to start
+  until the failure is fixed and the downloads are run again. No Jenkinsfile change.
+  Resources that fail on every run (the ZINC15 resources behind a CAPTCHA, #38; the two
+  ComplexPortal SARS resources, #45) will stop every release until they are fixed or
+  removed; this is accepted.
+- Q: The client follows a same-host https redirect to a login page that answers 200, so
+  the page is saved (#22). How should the shared download treat such answers? → A: It
+  refuses an answer whose content type is HTML, unless the resource's download entry
+  says HTML is expected (FR-025).
+- Also from that review: insertion write results are checked (FR-028), downloads have
+  timeouts (FR-026), duplicate `-r` names are refused (FR-027), and several statements
+  about today's code were corrected.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The users are the release team who run the pipeline (by hand or from Jenkins) before
@@ -70,7 +90,11 @@ resource's existing file is unchanged and the download reports a failure.
    file is unchanged.
 4. **Given** a resource with no previous file, **When** any of the above happens,
    **Then** no file is created for it.
-5. **Given** a normal successful response, **When** the resource is downloaded,
+5. **Given** the same, **When** the server answers 200 with an HTML page (for example a
+   login page reached through a redirect the client followed), **Then** the download
+   fails and the existing file is unchanged, unless that resource's file is expected to
+   be HTML.
+6. **Given** a normal successful response, **When** the resource is downloaded,
    **Then** it is saved exactly as before this change.
 
 ---
@@ -177,7 +201,8 @@ drops, the server stops answering, or the process is stopped. The shared downloa
 most resource-specific ones already write to a temporary file and move it into place
 only when complete. The UniProt mapping downloads do not: they write the file a batch
 at a time, so an interruption leaves a short file that looks complete. Because that
-file is under 2 days old, the next run skips the download and uses it. After this
+file counts as fresh (it is not more than 2 days old), the next run skips the download
+and uses it. After this
 change every download either replaces the file whole or leaves the previous one.
 
 **Why this priority**: a short file is processed and inserted without any error, so
@@ -209,8 +234,8 @@ A resource changes its file format, or its server returns an empty answer or an 
 page with a success status (see #17 and #22). The file downloads without error, its
 processor finds nothing it recognises, and the resource is inserted with zero links;
 the run succeeds. This cost two releases of HGNC links (#24). HGNC, VGNC, COSMIC,
-Orphanet, PharmacoDB, OtherIdentifiers, ENZYME, ExplorEnz and most ZINC resources
-already refuse a file that maps nothing; about 40 other resources do not. After this
+Orphanet, ENZYME, ExplorEnz and six of the nine ZINC resources already refuse a file
+that maps nothing; about 40 other resources do not. After this
 change every resource refuses a file that maps nothing, and one that maps far fewer
 links than expected, and the run reports it as failed.
 
@@ -248,7 +273,23 @@ it. Check that every resource has a minimum.
   still fails: the status decides, not the body.
 - A resource that downloads several files fails as a whole if any of its files fails,
   and none of its files is replaced by an error page.
-- A resource that was fresh enough to skip (downloaded under 2 days ago) is not a failure.
+- A resource that was fresh enough to skip (its file not more than 2 days old) is not a
+  failure.
+- A resource whose file is legitimately HTML is marked as such in its download entry,
+  and is not refused for it (FR-025).
+- Guide to Pharmacology (GTPLigands, GTPTargets and PharmacoDB's GtoPdb file) deletes
+  its old file before downloading, so a failed download leaves no file rather than the
+  previous one. This is a listed exception to FR-001 and FR-004 (plan.md).
+- A server that accepts the connection but never answers fails the download after its
+  timeout (FR-026), instead of holding up the whole run.
+- `-r HGNC,HGNC` is refused, because inserting a resource twice duplicates its links
+  (FR-027).
+- For a resource with several files (one per species, or two sources), the minimum is
+  on the total: one species or file mapping nothing can pass while the total stays at
+  or above the minimum. This is a known limit (a follow-up issue).
+- An insertion that fails part way may leave part of the resource's data in the graph;
+  the release recovers by restoring the backup the insertion job takes before each
+  resource, not by inserting again.
 - When downloads are run without insertions, the run's failure status alone tells
   Jenkins the step failed.
 - An empty `-r` value, or one with spaces around a name, is refused with the same message.
@@ -354,6 +395,18 @@ it. Check that every resource has a minimum.
   run's summary and exit status (FR-006, FR-007), and none of its links may be
   inserted; the other resources MUST still be processed.
 
+**Found by the review of #44**
+
+- **FR-025**: The shared download MUST refuse an answer whose content type is HTML,
+  leaving any existing file unchanged, unless the resource's download entry says HTML is
+  expected.
+- **FR-026**: Every download MUST give up after a stated connect and read timeout,
+  including the UniProt mapping requests, the FlyBase file listing and the Pharos
+  requests, and count as a failed attempt.
+- **FR-027**: The run MUST refuse a `-r` list that names a resource more than once.
+- **FR-028**: An insertion MUST count as succeeded only after every write it sent to the
+  graph database has completed without error; a failed write fails that resource.
+
 **All stories**
 
 - **FR-017**: No error message or log line added by this feature may contain
@@ -411,11 +464,21 @@ it. Check that every resource has a minimum.
 - **Stale file and insertions**: when a download fails, inserting the resource from its
   older file is treated as "silently carried over" (constitution I) and is not done.
   Running insertions alone (`-i` without `-d`) still uses whatever file is there, as today.
-- **Error pages served with success**: a login or error page served with status 200
-  cannot be told apart from data by the download itself. User Story 6 catches one that
-  maps nothing or fewer links than the resource's minimum, as it would an empty file.
-  Checking each resource's content in full (its columns and format, as HGNC's column
-  check does) is per resource and stays out of scope here.
-- **Retries**: the existing retry count and the 2-day freshness rule are kept.
+- **Error pages served with success**: an HTML page served with status 200 is refused
+  by the shared download (FR-025). An error answer in another format (plain text, an
+  empty CSV) is caught only if it maps nothing or fewer links than the resource's
+  minimum (User Story 6). Checking each resource's content in full (its columns and
+  format, as HGNC's column check does) is per resource and stays out of scope here.
+- **Release pipeline** (decided 2026-12-25): production runs downloads
+  (`Jenkinsfile-Downloads`, `--downloads`) and insertions (`Jenkinsfile-Insertion`, one
+  `--insertions --resources X` run per resource, with a graph backup before each) as
+  separate jobs. A failed download makes the download run exit 1, so the download job
+  fails before archiving, and the insertion job refuses to start until the downloads
+  are fixed and run again. In the insertion job, a refused or failed resource fails its
+  step and stops the job, which can be resumed from that resource after restoring its
+  backup. FR-008, FR-023 and FR-024 apply within a single run, such as a manual
+  `-d -i` run. The Jenkinsfiles are not changed.
+- **Retries**: the existing retry count and the freshness rule (a file not more than 2
+  days old is not downloaded again) are kept.
 - **Exit status**: Jenkins treats a non-zero exit as a failed build; nothing else reads
   the exit status.

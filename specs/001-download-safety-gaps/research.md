@@ -17,20 +17,31 @@ saved as the file is:
 - any 2xx other than 200 (204 No Content saves an empty file; 1xx cannot reach here);
 - a body cut short when the server gave no `Content-Length` (see R2).
 
-**Decision**: add a `checkResponse` step at the start of
-`BasicFileRetriever.transferResponseBody`, so every retriever that copies a response
-through it is covered (the shared download, `AuthenticationBasicFileRetriever`, COSMIC's
-authenticated download). It refuses any status but 200 with an `HttpStatusException`
-(so `DownloadFailures` keeps treating 503 as "service unavailable"), and for a 3xx names
-the status and the redirect's host only (FR-002), never its path, query string or user
-info. The existing ZINC helper `ZincBasicFileRetriever.describeRedirect` (host and path)
-moves to a shared place (R12) and gives the host only for the shared download. 206 is not accepted: no download asks for a range.
+A same-protocol redirect is followed silently, so a 302 to a login page on the same
+host that answers 200 reaches the file as a 200 (the real case in #22).
 
-**Alternatives**: checking the content type for HTML as ZINC and GtoPdb do. Rejected
-for the shared download: several resources serve legitimate files with odd content
-types, and the spec puts per-resource content checks out of scope. Turning off redirect
-following everywhere: rejected, as resources whose hosts redirect today (same protocol)
-would start failing; only the unfollowed case is a gap.
+**Decision** (revised 2026-12-25 after the review of #44): add a private
+`checkFileResponse` step at the start of `BasicFileRetriever.transferResponseBody`, so
+every retriever that copies a response through it is covered (the shared download,
+`AuthenticationBasicFileRetriever`, COSMIC's authenticated download). The name avoids
+the private `checkResponse` methods ZINC and GtoPdb already declare. It:
+
+- refuses any status but 200 with an `HttpStatusException` (which `DownloadFailures`
+  would treat as "service unavailable" for 503, should a shared download ever run
+  under it; today only BioMart does), and for a 3xx names the status and the
+  redirect's host only (FR-002), never its path, query string or user info;
+- refuses a `Content-Type` containing `html`, whichever redirects led there, unless the
+  resource's download entry has `"htmlExpected": true` (FR-025, the user's choice).
+  Which resources really serve HTML is found by recording every resource's content
+  type in one live download run before the change merges (quickstart §2), so no
+  legitimate download starts failing.
+
+206 is not accepted: no download asks for a range.
+
+**Alternatives**: refusing any redirect unless the resource allows it (compare
+`getURL()` with the requested URL). Not chosen by the user; the HTML check catches
+login pages wherever they come from. Turning off redirect following everywhere:
+rejected, as resources whose hosts redirect today (same protocol) would start failing.
 
 ## R2. Detecting a body cut short without a length (FR-003)
 
@@ -54,18 +65,24 @@ or sent the body in chunks" (see plan, "Spec changes proposed").
 
 | Download | Status check today | After this feature |
 |---|---|---|
-| `BasicFileRetriever` (and FlyBase's `RegexNameBasicFileRetriever`, Pharos subclasses' file part) | none (4xx/5xx by JDK) | R1 check |
+| `BasicFileRetriever` (and FlyBase's `RegexNameBasicFileRetriever`) | none (4xx/5xx by JDK) | R1 check |
 | `AuthenticationBasicFileRetriever`, COSMIC | COSMIC checks its signed-URL request | R1 check on the file transfer |
 | `GuideToPharmacologyFileRetriever` | 200 only, redirects off, HTML refused | unchanged |
 | `ZincBasicFileRetriever` | 200 only, HTML refused | unchanged |
-| Pharos (GraphQL) | 200 only | unchanged |
+| Pharos (GraphQL; overrides `downloadFile`, never uses `transferResponseBody`) | 200 only, no timeouts | timeouts (R17) |
 | BioMart (`EnsEMBLBioMartUtils`) | 200 only, redirects followed on purpose | unchanged |
 | UniProt mapping (`UniProtMapperRetriever`) | none: runs `curl` without checking its exit status | R9 |
 | `SelfReferringUniProtRetriever` (UCSC) | no HTTP; reads the graph database | R8 |
 
-FlyBase first fetches a listing page to find the current file name; that fetch is
-audited in its task and given the R1 check if it reads the body itself. No exception
-to FR-005 is planned.
+FlyBase first fetches a listing page to find the current file name. It reads the body
+itself with `URL.openStream()` (`FlyBaseFileRetriever.java:85`), with no status check
+and no timeout, so it gets both (R1, R17).
+
+**Exceptions to "the previous file stays"** (FR-001, FR-004; listed here as FR-005
+requires): `GuideToPharmacologyFileRetriever` deletes its file before downloading
+(`GuideToPharmacologyFileRetriever.java:78-80`), and ZINC deletes an invalid old file
+(`ZincBasicFileRetriever.java:44-46`). Both are deliberate, so that a failure never
+leaves a stale file to insert; with downloads now failing the run (US2), they are kept.
 
 ## R4. Recording failures while resources download in parallel (FR-009)
 
@@ -124,9 +141,13 @@ case, suggest it. The message lists every unknown name and then the supported na
 **Decision**: move `writeLocalFile` and `LocalFileWriter` down to `SingleRetriever`,
 unchanged, so every retriever can use it; the two UniProt retrievers build their whole
 content inside one `writeLocalFile` call. Before writing, delete this file's own stale
-`<localName>.*.part` siblings left by a killed run (only those matching its own name).
+siblings left by a killed run: only names that are exactly `<localName>.<UUID>.part`
+(a UUID in its standard 36-character form), so another file's temporary file is never
+touched. Another JVM's download in progress could still match; the per-file lock does
+not span JVMs, and two pipeline runs on one download directory are not supported.
 A failed download now leaves the previous file and its old modification time, so the
-2-day freshness rule re-downloads it on the next run (FR-019) with no change to that rule.
+freshness rule (`fileAge.toDays() > 2`, so a file is fresh until it is 3 whole days
+old) re-downloads it on the next run (FR-019), with no change to that rule.
 
 **Alternatives**: a temp directory elsewhere: rejected, as a move across file systems
 is not atomic. `Files.createTempFile`: rejected already in #18 (it makes the file 0600).
@@ -139,16 +160,22 @@ the results request is read as "no pairs" and the file is written as if complete
 the file is short with no error, which User Story 5 is meant to prevent.
 
 **Decision**: run curl with `--fail --show-error` (non-zero exit on HTTP errors) and
-check the exit status of every curl process; treat a job status other than `RUNNING`
-or `FINISHED` (UniProt answers `ERROR` or `FAILED`) as a failure at once instead of
-waiting 5 minutes. Any failed batch fails the whole download, so the previous file stays.
+check the exit status of every curl process; treat only an explicit job status of
+`ERROR`, `FAILED` or `ABORTED` as a failure at once, and keep polling on anything else
+(UniProt also answers `NEW` for a queued job) until the existing 5-minute limit. Each
+curl call gets `--connect-timeout` and `--max-time` (R17). A live UniProt-mapped
+download is part of the checks before the change merges (quickstart §4). Any failed batch fails the whole download, so the previous file stays.
 Replacing curl with `HttpURLConnection` was considered and left out: it changes more
 than this feature needs. The curl command line carries no credentials.
 
 ## R10. Where to refuse a file that maps nothing or too little (User Story 6)
 
-**Today**: 7 processors and 2 shared helpers refuse an empty result; about 40
-processors do not. Every resource's insertion goes through one path in
+**Today**: 4 processors (HGNC, VGNC, COSMIC, Orphanet) and 2 shared helpers
+(`EnzymeDatFileProcessor` for ENZYME and ExplorEnz; `ZincFileProcessorHelper` for 6 of
+the 9 ZINC resources) refuse an empty result; about 40 processors do not.
+`PharmacoDBFileProcessor` fails on some bad files only by accident, and
+`OtherIdentifiersFileProcessor` only logs and skips (its zero-row check is at download
+time, in `EnsEMBLBioMartFileWriter`). Every resource's insertion goes through one path in
 `Main.getIdentifierCreator`: build the processor, call `getSourceToResourceIdentifiers()`
 (or, for OtherIdentifiers, `getSpeciesToUniProtToOtherIdentifiers()`), and pass the map
 to the creator, which writes then inserts.
@@ -181,19 +208,33 @@ release server (it needs the downloaded files and, for COSMIC and the UniProt-de
 resources, read access to the graph database) and its output is pasted in the pull
 request that sets the values.
 
+Two limits:
+- **ZINC**: processing a ZINC file queries ZINC15 listings over the network
+  (`ZincFileProcessorHelper`), and ZINC15 is behind a CAPTCHA (#38). The counter
+  reports a ZINC resource it cannot process as failed; such a resource keeps the
+  minimum 1, with the reason recorded in the pull request, until ZINC15 is reachable.
+- **Several files**: the minimum is on a resource's total, so for EnsEMBLGene,
+  EnsEMBLPeptide, EnsEMBLTranscript and OtherIdentifiers (a file per species), and for
+  OMIM, CTDGene and PharmacoDB (two files each), one file or species mapping nothing can
+  pass. Recorded as a known limit in the spec, with a follow-up issue.
+
 User Story 6 therefore ships in two pull requests: the check with every minimum at 1
 (which is FR-021 alone) and the counter; then the measured minimums.
 
 ## R12. Keeping credentials and signed URLs out of messages (FR-017)
 
 **Finding**: `transferResponseBody`'s "Incomplete download of" message includes
-`httpURLConnection.getURL()` in full; for COSMIC that is a signed URL whose query string
-grants access. The new run summary would repeat such messages.
+`httpURLConnection.getURL()` in full. COSMIC, whose signed URL's query string grants
+access, already replaces that message (#20, `COSMICFileRetriever.java:132-164`), but
+another resource's URL could still carry a query string or user info. The new run
+summary would repeat such messages.
 
 **Decision**: a small `org.reactome.utils.SafeMessages` with `describeUrl(URL)` (host and
 path only) and `describe(Throwable)` (the message chain with any URL's query string and
-user info removed). `describeRedirect` moves there from ZINC. The incomplete-download
-message uses host and path. The run summary passes every reason through
+user info removed), and `describeRedirect(HttpURLConnection)` (the redirect target's
+host only, FR-002). ZINC keeps its own `describeRedirect` (host and path, as its
+messages say today) but builds it with `describeUrl`. The incomplete-download message
+uses host and path. The run summary passes every reason through
 `describe`. A test feeds it a URL with a query string and user info and checks neither
 appears.
 
@@ -210,6 +251,16 @@ first name is the official symbol, and FR-016's counts of links removed and adde
 checked against the current release's graph database with the queries in
 [quickstart.md](./quickstart.md) and reported in the pull request.
 
+The existing seam `mapUniProtIdentifiersToCosmicGeneNames` receives gene names already
+flattened per accession (`COSMICFileProcessor.java:44-48`), so tests through it could
+pass on the old code. The change adds a seam that receives each ReferenceGeneProduct's
+own ordered gene names (or mocks the graph session statically, as
+`MockGraphDatabaseSession` does), and the tests go through it.
+
+#20 also suggested joining on the file's HGNC_ID, which would keep correct
+synonym-only links. It was not chosen (spec, decision on synonyms) and stays open as an
+alternative.
+
 ## R14. Testing approach
 
 - HTTP behaviour against a local `com.sun.net.httpserver.HttpServer`, as
@@ -224,3 +275,59 @@ checked against the current release's graph database with the queries in
   (SC-006); the pull request says so.
 - Java source level stays 1.8 (the `pom.xml` setting), so no `var` or `List.of` in new
   code.
+
+## R15. The release pipeline (decided 2026-12-25)
+
+**Finding** (review of #44): production never runs `-d -i` together.
+`Jenkinsfile-Downloads:37` runs `--downloads` only. `Jenkinsfile-Insertion` refuses to
+start unless the last download build succeeded (`:32`), then runs
+`--insertions --resources <one>` in a separate JVM per resource, with a graph backup
+before each (`:145-159`); the first failing step stops the loop, and the job can be
+resumed from a resource.
+
+**Decision** (the user's choice): no Jenkinsfile change. A failed download makes the
+run exit 1, so the download job fails before its review and archive stages, and the
+insertion job refuses to start: the release waits until the failure is fixed and the
+downloads run again (fresh files are skipped, so a rerun only fetches what failed).
+In the insertion job, a refused or failed resource fails its step and stops the job;
+recovery is restoring that resource's backup and resuming. FR-008, FR-023 and FR-024
+still apply within one run (a manual `-d -i`). Resources that fail every run (ZINC15
+behind its CAPTCHA, #38; ComplexPortal SARS, #45) stop every release until fixed or
+removed; accepted.
+
+**Alternatives**: a failed-resources list archived by the download job, which `-i`
+would refuse, with the download job marked unstable; or a separate spec for the
+Jenkinsfiles. Not chosen.
+
+## R16. Checking insertion writes (FR-028)
+
+**Finding**: the creators send their write queries with `session.run(...)` and drop the
+result (`DatabaseIdentifierReferenceCreator.java:58`,
+`ReferenceSequenceReferenceCreator.java:80`, `OtherIdentifiersCreator.java:88`). With
+the 4.x driver a failure may surface only on the session's next query, which belongs to
+the next resource in a single run, or not at all before `System.exit`.
+
+**Decision**: call `consume()` on each write result inside the creators, so a failure
+is thrown for the resource that caused it, and close the session and driver before the
+run exits. Only after that is an insertion recorded as `SUCCEEDED`. Making insertion
+repeatable and counting what it wrote is left to spec 002 (review of 2026-12-24).
+
+## R17. Timeouts (FR-026)
+
+**Finding**: the UniProt `curl` calls have no `--max-time`
+(`UniProtMapperRetriever.java:130`, `:147`, `:170`), the FlyBase listing uses
+`URL.openStream()` with no timeouts (`FlyBaseFileRetriever.java:85`), and the Pharos
+GraphQL requests set none (`PharosTargetsFileRetriever.java:63-77`, and the Ligands
+one). One server that accepts a connection and never answers would hold the parallel
+download step, and so the summary and the exit status, forever. Issue #31 asks for this.
+
+**Decision**: two minutes to connect and two minutes between reads, as
+`BasicFileRetriever` already uses, for FlyBase and Pharos; for each UniProt curl call
+`--connect-timeout 120 --max-time 600`. A timeout is a failed attempt like any other.
+
+## R18. Unexpected errors and the exit status
+
+An uncaught exception from `main` also exits 1, the same as "a resource failed". So
+`Main.main` catches anything `RunCommand` did not handle, logs it, and exits 3, keeping
+1 for resource failures and 2 for usage errors (contracts/cli.md).
+

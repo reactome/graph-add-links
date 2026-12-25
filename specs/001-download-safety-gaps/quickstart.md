@@ -23,16 +23,26 @@ change (SC-006), for example by reverting the main-code commit and rerunning
 
 | Story | Tests that prove it |
 |---|---|
-| 1 | Shared download against a local server answering 404, 500, 204, an `http`→`https` 301, and a chunked body cut short: the existing file is unchanged, no `.part` file is left, and the message has no query string. A normal 200 is saved byte for byte. |
-| 2 | Run logic with fake retrievers: one always failing (4 attempts, exit 1, named in summary), one failing once (exit 0), many failing in parallel repeated 100 times (none lost), download failure skips insertion of that resource only. |
-| 3 | `-r COMSIC`, `-r COSMIC,Nope`, `-r cosmic`, `-r ""`, `-r " HGNC"`: exit 2, nothing run, message as in the contract; known names run. |
+| 1 | Shared download against a local server answering 404, 500, 204, an `http`→`https` 301, a 200 with `text/html` (refused, and accepted when the entry has `htmlExpected`), a server that never answers (timeout), and a chunked body cut short: the existing file is unchanged, no `.part` file is left, and the message has no query string. A normal 200 is saved byte for byte. |
+| 2 | Run logic with fake retrievers: one always failing (4 attempts, exit 1, named in summary), one failing once (exit 0), many failing in parallel repeated 100 times (none lost), download failure skips insertion of that resource only, a failed write to the graph fails that resource and not the next, an unexpected exception exits 3. |
+| 3 | `-r COMSIC`, `-r COSMIC,Nope`, `-r cosmic`, `-r ""`, `-r " HGNC"`, `-r HGNC,HGNC`: exit 2, nothing run, message as in the contract; known names run. |
 | 4 | COSMIC processor with fake ReferenceGeneProducts: primary-name match linked, synonym-only match not, no names not, two products on one accession each contribute their primary name, nothing matching refused. |
-| 5 | Each UniProt retriever made to fail after part of its content: previous file unchanged, no file created when there was none, a stale `.part` from a killed run removed, curl failure or job `ERROR` fails the download. |
+| 5 | Each UniProt retriever made to fail after part of its content: previous file unchanged, no file created when there was none, a stale `.part` from a killed run removed, curl failure or job `ERROR`, `FAILED` or `ABORTED` fails the download, job `NEW` keeps polling, every curl call carries its timeouts. |
 | 6 | Pair check with fake processors: 0 refused, below minimum refused with count and minimum, at minimum accepted, refused resource not inserted and others still are. Every resource in `identifier-resources.json` has a valid minimum. |
 
-## 2. Measuring minimums (User Story 6, once)
+## 2. Live measurements (once each, on the release server)
 
-On the release server, after a download run, with the new jar:
+### Content types (before the User Story 1 change merges)
+
+Run one download of every resource with today's jar and a log level that records each
+answer's `Content-Type` (or `curl -sI` each download URL), and list the resources whose
+real file is served as HTML. Those, and only those, get `"htmlExpected": true`
+(contracts/identifier-resources.md). Paste the list in the pull request. Without this,
+a resource served as HTML would stop every release.
+
+### Minimums (User Story 6)
+
+After a download run, with the new jar:
 
 ```bash
 java -cp graph-add-links-jar-with-dependencies.jar \
@@ -70,7 +80,13 @@ On the release server, in a scratch download directory:
 3. `java -jar … -d -i -r HGNC` with the HGNC download URL pointed at a missing file
    (a copy of `identifier-resources.json` in a test build): expected exit 1, HGNC named
    as failed in the summary, the previous HGNC file unchanged and HGNC not inserted.
-4. The first full release run: expected no resource inserted with zero links (SC-009).
+4. `java -jar … -d -r DbSNPGene` (a UniProt-mapped resource): expected exit 0 and a
+   file whose pair count matches the previous release's within a few percent, proving the
+   UniProt job-status and curl changes on the real service.
+5. The Jenkins download job with one resource made to fail (as in step 3): expected the
+   job to fail before its review and archive stages, and the insertion job to refuse to
+   start (spec, Assumptions, "Release pipeline").
+6. The first full release run: expected no resource inserted with zero links (SC-009).
    Compare each resource's link count with the previous release's, and look into any
    that dropped by more than half.
 
