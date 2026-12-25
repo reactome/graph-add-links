@@ -20,11 +20,25 @@ import java.util.Set;
  *         Created 11/20/2023
  */
 public class OrphanetFileProcessor implements FileProcessor {
+    /**
+     * The fewest gene symbol to UniProt pairs a genes file must give to be used. en_product6.xml of 2026-12-14
+     * gave 3,342; a file giving far fewer has most likely changed its layout, and inserting it would quietly drop
+     * most of the Orphanet links.
+     */
+    static final int MINIMUM_PAIRS = 1000;
+
     private Path filePath;
+    private int minimumPairs;
     private Map<String, Set<String>> uniProtToResourceIdentifiers;
 
     public OrphanetFileProcessor(Path filePath) throws IOException {
+        this(filePath, MINIMUM_PAIRS);
+    }
+
+    /** For tests: a processor that accepts a file giving at least minimumPairs pairs. */
+    OrphanetFileProcessor(Path filePath, int minimumPairs) {
         this.filePath = filePath;
+        this.minimumPairs = minimumPairs;
     }
 
     @Override
@@ -32,7 +46,7 @@ public class OrphanetFileProcessor implements FileProcessor {
         transformOrphanetXML();
 
         if (this.uniProtToResourceIdentifiers == null || this.uniProtToResourceIdentifiers.isEmpty()) {
-            this.uniProtToResourceIdentifiers = new HashMap<>();
+            Map<String, Set<String>> uniProtToOrphanet = new HashMap<>();
 
             Files.readAllLines(getTransformedFilePath()).forEach(line -> {
                 String[] lineColumns = line.split(",");
@@ -42,11 +56,20 @@ public class OrphanetFileProcessor implements FileProcessor {
                     String uniProtId = lineColumns[2];
 
                     if (!uniProtId.isEmpty() && !orphanetId.isEmpty()) {
-                        this.uniProtToResourceIdentifiers.computeIfAbsent(
-                            uniProtId, k -> new HashSet<>()).add(orphanetId);
+                        uniProtToOrphanet.computeIfAbsent(uniProtId, k -> new HashSet<>()).add(orphanetId);
                     }
                 }
             });
+
+            // An Orphanet file whose layout has changed transforms to nothing, or to far fewer pairs than usual:
+            // refuse it rather than report that there is nothing, or little, to insert.
+            int pairs = uniProtToOrphanet.values().stream().mapToInt(Set::size).sum();
+            if (pairs < this.minimumPairs) {
+                throw new IllegalStateException("Only " + pairs + " gene symbol to UniProt pair(s) were read from "
+                    + getFilePath() + ", fewer than the " + this.minimumPairs + " expected; has the layout of"
+                    + " Orphanet's genes file (en_product6.xml) changed?");
+            }
+            this.uniProtToResourceIdentifiers = uniProtToOrphanet;
         }
 
         return this.uniProtToResourceIdentifiers;

@@ -1,21 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
 	<xsl:output method="text" indent="no" encoding="utf-8" media-type="text/plain" />
 	<xsl:strip-space elements="*"/>
-	<xsl:template match="/JDBOR/GeneList/Gene">
-		<!-- Only interested in Genes that have a Reactome reference. -->
-		<xsl:if test="./ExternalReferenceList/ExternalReference[Source='Reactome']">
-			<!-- Get the value of the child Symbol node -->
-			<xsl:value-of select="./Symbol/text()"/>
+
+	<!-- Suppress text from all nodes not matched below. -->
+	<xsl:template match="text()"/>
+
+	<!-- Orphanet's genes file (en_product6.xml) lists each gene under every disorder it is associated with,
+	     so the same gene appears many times; the file processor removes the duplicate rows. -->
+	<xsl:template match="Gene[Smb]">
+		<xsl:variable name="symbol" select="normalize-space(Smb)"/>
+		<!-- Only interested in Reactome references that are UniProt accessions (skip Reactome stable ids). -->
+		<xsl:for-each select="GeneExternalReferenceSourceAssociationList/GeneExternalReferenceSourceAssociation
+			[ExternalReferenceSource/Source='Reactome'][not(starts-with(Reference, 'R-'))]">
+			<!-- Columns: gene symbol (the Orphanet gene page identifier), Orphanet association id, UniProt id -->
+			<xsl:value-of select="$symbol"/>
 			<xsl:text>,</xsl:text>
-			<!-- Get the ID of the ExternalReference node -->
-			<xsl:value-of select="./ExternalReferenceList/ExternalReference[Source='Reactome']/@id"/>
+			<xsl:value-of select="@id"/>
 			<xsl:text>,</xsl:text>
-			<!-- Get the value of the Reference node, this will be treated as a UniProt ID
-			We will be interested in the mapping of UniProt IDs to OrphaNet IDs. -->
-			<xsl:value-of select="./ExternalReferenceList/ExternalReference[Source='Reactome']/Reference/text()"/>
-			<!-- Linebreak -->
+			<xsl:value-of select="normalize-space(Reference)"/>
 			<xsl:text>&#10;</xsl:text>
-		</xsl:if>
+		</xsl:for-each>
 	</xsl:template>
 </xsl:stylesheet>
