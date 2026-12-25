@@ -36,7 +36,7 @@ it here and adds its PR number, e.g. `- [x] T014 … (#31)`, in the same pull re
 **Purpose**: put the design in front of the team, and do the review CLAUDE.md says is due.
 
 - [x] T001 Open a pull request from branch `001-download-safety-gaps` with only `specs/001-download-safety-gaps/` (spec, plan, research, data model, contracts, quickstart, this file), for the team to review the design before any code (#44)
-- [ ] T002 Run the periodic review that CLAUDE.md says is due with the next pull request (no file in `docs/reviews/` yet), and record it in `docs/reviews/2026-12-24-<area>.md`; turn findings into issues or tasks here
+- [x] T002 Run the periodic review that CLAUDE.md says is due with the next pull request (no file in `docs/reviews/` yet), and record it in `docs/reviews/2026-12-24-<area>.md`; turn findings into issues or tasks here (#44; issues #45–#49)
 - [x] T003 Confirm the baseline: run `mvn test` on the branch and note the test count in the T001 pull request (#44)
 
 ---

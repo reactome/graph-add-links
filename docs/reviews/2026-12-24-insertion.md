@@ -90,17 +90,17 @@ should match.
 
 ## Follow-ups proposed
 
-To turn into specs, issues or fixes, as CLAUDE.md asks. Not yet filed; decide with the
-team.
+Turned into issues on 2026-12-25, as CLAUDE.md asks. Spec 002 is still to be started
+with `/speckit-specify`.
 
 | Proposal | Covers | Kind |
 |---|---|---|
-| **Spec 002: idempotent, checked insertion.** <ul><li>`MERGE` on identifier and reference database;</li><li>decide how links a resource no longer gives are removed;</li><li>make an interrupted load recoverable, and check node and edge counts after each load;</li><li>consume and check every write result, and close the driver before exit;</li><li>decide whether OtherIdentifiers replaces or adds;</li><li>tests that capture the Cypher and parameters.</li></ul> | 1, 2, 3, 4, 10 | Spec (feature-sized: changes how resources are inserted and verified) |
-| Fix ComplexPortalSARS and ComplexPortalSARSCov2: implement `getIdentifierNodes()`, or remove them from `identifier-resources.json` and the README until implemented. Reject a null source list with a clear message. | 5 | Issue, single-PR fix |
-| Write insertion CSVs with commons-csv (already a dependency), and reject empty or malformed identifiers. Pass Cypher lists as parameters. | 7, 8 | Issue, or part of spec 002 |
-| Match ReferenceDatabase on a stable key (`resourceIdentifier` or displayName) and fail on more than one match. Filter the ChEBI lookup by reference database, and handle duplicates. | 6, 9 | Issue |
-| Bump `org.json` to 20260719 and log4j to 2.25.5 (api and core matching); check that both still support the Java 8 source level and pass `mvn test`. | Dependencies | Issue, single-PR fix |
-| Minor clean-ups: CSV line set per instance; fetchers return only what was asked; InstanceEdit `HH`; `auth.properties` message; README notes on `LOAD CSV` and Neo4j host. | 11–15 | One issue |
+| **Spec 002: idempotent, checked insertion.** <ul><li>`MERGE` on identifier and reference database;</li><li>decide how links a resource no longer gives are removed;</li><li>make an interrupted load recoverable, and check node and edge counts after each load;</li><li>consume and check every write result, and close the driver before exit;</li><li>decide whether OtherIdentifiers replaces or adds;</li><li>tests that capture the Cypher and parameters.</li></ul> | 1, 2, 3, 4, 10 | Spec (feature-sized: changes how resources are inserted and verified). Not started. |
+| Fix ComplexPortalSARS and ComplexPortalSARSCov2: implement `getIdentifierNodes()`, or remove them from `identifier-resources.json` and the README until implemented. Reject a null source list with a clear message. | 5 | #45 |
+| Write insertion CSVs with commons-csv (already a dependency), and reject empty or malformed identifiers. Pass Cypher lists as parameters. | 7, 8 | #46 (or folded into spec 002) |
+| Match ReferenceDatabase on a stable key (`resourceIdentifier` or displayName) and fail on more than one match. Filter the ChEBI lookup by reference database, and handle duplicates. | 6, 9 | #47 |
+| Bump `org.json` to 20260719 and log4j to 2.25.5 (api and core matching); check that both still support the Java 8 source level and pass `mvn test`. | Dependencies | #48 |
+| Minor clean-ups: CSV line set per instance; fetchers return only what was asked; InstanceEdit `HH`; `auth.properties` message; README notes on `LOAD CSV` and Neo4j host. | 11–15 | #49 |
 
 ## Scope: what was read
 
