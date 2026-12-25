@@ -43,3 +43,7 @@
 - 2026-12-25: FR-024 to FR-028 added after `/speckit-analyze` and the adversarial review
   of #44; the two decisions (a failed download stops the release; the shared download
   refuses HTML) are the user's, recorded under Clarifications. Re-checked: 16/16.
+- 2026-12-25: FR-029 (waits between attempts) and FR-030 (UniProt results that do not
+  parse) added after the second adversarial review of #44; the two decisions (accept
+  that ZINC15 stops the release; wait between attempts) are the user's, recorded under
+  Clarifications. Re-checked: 16/16.

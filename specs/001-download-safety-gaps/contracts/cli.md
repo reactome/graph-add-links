@@ -22,8 +22,9 @@ failed download stops the release (spec, Assumptions, "Release pipeline").
 - Exact, case-sensitive match against the names `-l` lists. Names are not trimmed.
 - A name given more than once is refused like an unknown one (inserting a resource
   twice would duplicate its links).
-- `-l` keeps printing exactly `Supported Resource Names:` followed by one name per line:
-  `Jenkinsfile-Insertion` parses that output.
+- `-l` keeps printing the line `Supported Resource Names: ` (today with a trailing
+  space, which is kept) followed by one name per line: `Jenkinsfile-Insertion` finds the
+  header text without the space and parses the names after it.
 - On any unknown name, standard error gets, and the run exits 2:
 
 ```text
@@ -40,14 +41,20 @@ list after it is exactly what `-l` prints.)
 ## Download step (`-d`)
 
 - A resource is tried up to 4 times (once, then 3 retries); each retry is logged as
-  "attempt n of 4".
+  "attempt n of 4". Before each retry the resources that failed wait 1, then 5, then
+  15 minutes, and the wait is logged (FR-029); a resource that always fails adds about
+  21 minutes to the run.
 - A download fails, leaving the previous file as it was, when the server answers with
   any status but 200, with a redirect that is not followed (the message gives the status
   and the target's host only), with an HTML page unless the resource's download entry
   has `"htmlExpected": true`, with no answer within its timeout, or with a body cut
   short (announced length or chunked). See [research.md R1, R2, R17](../research.md).
-  Exception: Guide to Pharmacology deletes its old file first, so a failure leaves no
-  file (research R3).
+  Exceptions (research R3): Guide to Pharmacology deletes its old file first, so a
+  failure leaves no file; ZINC deletes an old file it finds invalid.
+- A UniProt-mapped download fails when any batch's results cannot be parsed
+  (research R9); accessions UniProt could not map are logged, not a failure.
+- Every log line and reason about a failed attempt goes through the same redaction as
+  the summary: no query strings or user info.
 - No file is ever seen partly written; a failed download leaves no `.part` file behind.
 
 ## Insert step (`-i`)
@@ -67,9 +74,13 @@ Refusing COSMIC: cosmic_genes.tsv maps 812 identifier pairs (minimum 9300)
 - A failure processing or inserting one resource no longer stops the others in the same
   run; it is recorded and the run continues. A failed write to the graph database fails
   that resource (FR-028).
-- A failed insertion may leave part of that resource's data in the graph. Recovery is
-  restoring the backup `Jenkinsfile-Insertion` takes before each resource, then
-  resuming; inserting again without restoring duplicates links.
+- A failed insertion may leave part of that resource's data in the graph; inserting
+  again without restoring duplicates links. Recovery (research R15):
+  - In Jenkins: restore the backup `Jenkinsfile-Insertion` took before that resource,
+    then resume from it. A resumed job reuses `/tmp/add-links-downloads`; if the
+    downloads were run again since, delete that folder first so the new files are used.
+  - After a manual `-d -i` run: there is no per-resource backup, so back up the whole
+    graph before the run and restore it whole after a failed insertion.
 - `-i` alone inserts whatever files are on disk, as today: that is the deliberate way to
   insert an existing file.
 

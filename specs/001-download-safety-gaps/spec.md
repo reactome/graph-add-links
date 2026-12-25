@@ -44,9 +44,18 @@ From the adversarial review of #44.
   pipeline handle a failed download? → A: The download run exits 1 and the release
   stops: the download job fails before archiving, and the insertion job refuses to start
   until the failure is fixed and the downloads are run again. No Jenkinsfile change.
-  Resources that fail on every run (the ZINC15 resources behind a CAPTCHA, #38; the two
-  ComplexPortal SARS resources, #45) will stop every release until they are fixed or
-  removed; this is accepted.
+  Resources whose download fails on every run (the 8 ZINC15 resources behind a CAPTCHA,
+  #38) will stop every release until they are fixed or removed; this is accepted (see
+  the second review below). The two ComplexPortal SARS resources (#45) fail at
+  insertion, not download, and already stop the Jenkins insertion job today.
+- Q: The second review of #44 found that the 8 ZINC15 resources fail every download, so
+  the first release after User Story 2 merges will stop at the download job. Accept
+  that, or change the plan? → A: Accept the stop. The release team is told in the User
+  Story 2 pull request; the resources are removed from `identifier-resources.json` in a
+  code pull request, or #38 is fixed, before the release can go on.
+- Q: Attempts run back to back, so a server that is down for a minute fails all 4.
+  Back off between attempts? → A: Yes, in User Story 2: wait before each retry of a
+  resource that failed, 1, then 5, then 15 minutes (FR-029).
 - Q: The client follows a same-host https redirect to a login page that answers 200, so
   the page is saved (#22). How should the shared download treat such answers? → A: It
   refuses an answer whose content type is HTML, unless the resource's download entry
@@ -120,7 +129,8 @@ not zero.
    others are still downloaded, the run ends with a message naming the failed resource
    and the reason for its last failure, and the exit status is not zero.
 2. **Given** several resources, **When** one fails at first but succeeds on a retry,
-   **Then** the run succeeds (exit status zero) and the log notes the retry.
+   **Then** the run succeeds (exit status zero) and the log notes the retry and the
+   wait before it.
 3. **Given** downloads and insertions in the same run, **When** a resource's download
    fails on every attempt, **Then** that resource is not inserted from its old file;
    the other resources are still inserted, and the run still exits with a failure
@@ -201,8 +211,8 @@ drops, the server stops answering, or the process is stopped. The shared downloa
 most resource-specific ones already write to a temporary file and move it into place
 only when complete. The UniProt mapping downloads do not: they write the file a batch
 at a time, so an interruption leaves a short file that looks complete. Because that
-file counts as fresh (it is not more than 2 days old), the next run skips the download
-and uses it. After this
+file counts as fresh (the code downloads again only a file that is missing, empty, or
+at least 3 whole days old), the next run skips the download and uses it. After this
 change every download either replaces the file whole or leaves the previous one.
 
 **Why this priority**: a short file is processed and inserted without any error, so
@@ -267,21 +277,34 @@ it. Check that every resource has a minimum.
   download, because it carries no file.
 - A response that announces its length and is cut short already fails today; that stays.
 - A response with no announced length and no chunks, cut short by the connection
-  closing, looks complete and is saved; only the minimum pair count (User Story 6)
-  catches it.
+  closing, looks complete and is saved. The minimum pair count (User Story 6) catches it
+  only when the file lost more than about half its pairs, and not at all while a
+  resource's minimum is still 1 (before User Story 6's measured minimums); a smaller
+  loss is a known limit.
 - An error status from a server whose body is a valid-looking file (a cached copy, say)
   still fails: the status decides, not the body.
 - A resource that downloads several files fails as a whole if any of its files fails,
   and none of its files is replaced by an error page.
-- A resource that was fresh enough to skip (its file not more than 2 days old) is not a
+- A resource that was fresh enough to skip (its file under 3 whole days old) is not a
   failure.
 - A resource whose file is legitimately HTML is marked as such in its download entry,
   and is not refused for it (FR-025).
 - Guide to Pharmacology (GTPLigands, GTPTargets and PharmacoDB's GtoPdb file) deletes
   its old file before downloading, so a failed download leaves no file rather than the
-  previous one. This is a listed exception to FR-001 and FR-004 (plan.md).
+  previous one; ZINC deletes an old file it finds invalid. Both are listed exceptions to
+  FR-001 and FR-004 (research R3).
 - A server that accepts the connection but never answers fails the download after its
   timeout (FR-026), instead of holding up the whole run.
+- FlyBase's listing page, fetched to find the current file name, is HTML by design: it
+  gets the status check and timeouts, never the HTML refusal (FR-025 is about the file).
+- A UniProt mapping answer of 200 whose body is an error, an HTML page or empty is a
+  failed batch, not "no mappings" (FR-030); accessions UniProt reports it could not map
+  are normal and only logged.
+- A resource that keeps failing is retried after waits of 1, 5 and 15 minutes, so a run
+  with a failing resource takes about 21 minutes longer (FR-029).
+- The 8 ZINC15 resources (#38) fail every download, so from User Story 2 on they stop
+  the release at the download job until they are removed or fixed (Clarifications,
+  2026-12-25).
 - `-r HGNC,HGNC` is refused, because inserting a resource twice duplicates its links
   (FR-027).
 - For a resource with several files (one per species, or two sources), the minimum is
@@ -329,12 +352,13 @@ it. Check that every resource has a minimum.
 - **FR-003**: A file download MUST fail when the connection ends before the response is
   complete, whether the server announced its length or sent the body in chunks. A body
   with neither, ended only by the server closing the connection, cannot be told apart
-  from a complete one; User Story 6's minimum pair count is what catches it.
+  from a complete one; User Story 6's minimum pair count catches only a large loss
+  (Edge Cases).
 - **FR-004**: A failed download MUST leave no partial or temporary file where the
   processing step would read it.
 - **FR-005**: These checks MUST apply to every resource that uses the shared download,
   and to resource-specific downloads that read an HTTP response into a file, unless a
-  resource is listed as an exception with its reason in the plan.
+  resource is listed as an exception with its reason in research R3.
 
 **Failed refreshes (User Story 2)**
 
@@ -351,6 +375,9 @@ it. Check that every resource has a minimum.
   parallel: no failure may be lost or recorded wrongly.
 - **FR-010**: The number of attempts per resource MUST stay as it is today, 4 (once,
   then 3 retries), and each retry MUST be logged as "attempt n of 4".
+- **FR-029**: Before each retry, the run MUST wait, longer each time: 1 minute before
+  the second attempt, 5 before the third, 15 before the fourth. Only resources that
+  failed wait; each wait is logged with the resources it is for.
 
 **Resource names (User Story 3)**
 
@@ -395,7 +422,7 @@ it. Check that every resource has a minimum.
   run's summary and exit status (FR-006, FR-007), and none of its links may be
   inserted; the other resources MUST still be processed.
 
-**Found by the review of #44**
+**Found by the reviews of #44**
 
 - **FR-025**: The shared download MUST refuse an answer whose content type is HTML,
   leaving any existing file unchanged, unless the resource's download entry says HTML is
@@ -406,6 +433,10 @@ it. Check that every resource has a minimum.
 - **FR-027**: The run MUST refuse a `-r` list that names a resource more than once.
 - **FR-028**: An insertion MUST count as succeeded only after every write it sent to the
   graph database has completed without error; a failed write fails that resource.
+- **FR-030**: The UniProt mapping MUST fail a batch whose results answer does not parse
+  as UniProt's results (an error message, an HTML page or an empty body), and with it
+  the whole download; accessions listed as not mapped (`failedIds`) MUST be logged with
+  their count and are not a failure.
 
 **All stories**
 
@@ -426,8 +457,9 @@ it. Check that every resource has a minimum.
 
 ### Measurable Outcomes
 
-- **SC-001**: In tests, none of the three failure kinds in User Story 1 (error status,
-  unfollowed redirect, response cut short) ever changes a resource's existing file.
+- **SC-001**: In tests, none of the four failure kinds in User Story 1 (error status,
+  unfollowed redirect, HTML answer, response cut short) ever changes a resource's
+  existing file.
 - **SC-002**: A run in which any resource fails to download or insert ends with a
   failure status 100% of the time, and its final summary names every failed resource.
 - **SC-003**: In a test with many resources failing at once, every failure is recorded
@@ -477,8 +509,14 @@ it. Check that every resource has a minimum.
   are fixed and run again. In the insertion job, a refused or failed resource fails its
   step and stops the job, which can be resumed from that resource after restoring its
   backup. FR-008, FR-023 and FR-024 apply within a single run, such as a manual
-  `-d -i` run. The Jenkinsfiles are not changed.
-- **Retries**: the existing retry count and the freshness rule (a file not more than 2
-  days old is not downloaded again) are kept.
+  `-d -i` run. The Jenkinsfiles are not changed. The 8 ZINC15 resources (#38) fail
+  every download, so the first release after User Story 2 merges stops at the download
+  job until they are removed from `identifier-resources.json` in a code pull request or
+  #38 is fixed; this is accepted, and the User Story 2 pull request warns the release
+  team. The ComplexPortal SARS resources (#45) fail at insertion and stop the insertion
+  job, as they already do today.
+- **Retries**: the existing retry count and the freshness rule (a file under 3 whole
+  days old is not downloaded again) are kept; a wait is added before each retry
+  (FR-029).
 - **Exit status**: Jenkins treats a non-zero exit as a failed build; nothing else reads
   the exit status.

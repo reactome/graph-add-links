@@ -20,7 +20,7 @@ other stories report their failures through. Each phase is one pull request, exc
 User Story 6, which is two.
 
 **Keeping this file current** (CLAUDE.md): the pull request that completes a task ticks
-it here and adds its PR number, e.g. `- [x] T016 … (#31)`, in the same pull request.
+it here and adds its PR number, e.g. `- [x] T018 … (#31)`, in the same pull request.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -36,7 +36,7 @@ it here and adds its PR number, e.g. `- [x] T016 … (#31)`, in the same pull re
 **Purpose**: put the design in front of the team, and do the review CLAUDE.md says is due.
 
 - [x] T001 Open a pull request from branch `001-download-safety-gaps` with only `specs/001-download-safety-gaps/` (spec, plan, research, data model, contracts, quickstart, this file), for the team to review the design before any code (#44)
-- [x] T002 Run the periodic review that CLAUDE.md says is due with the next pull request (no file in `docs/reviews/` yet), and record it in `docs/reviews/2026-12-24-<area>.md`; turn findings into issues or tasks here (#44; issues #45–#49)
+- [x] T002 Run the periodic review that CLAUDE.md says is due with the next pull request (no file in `docs/reviews/` yet), and record it in `docs/reviews/2026-12-24-<area>.md`; turn findings into issues or tasks here (#44; issues #45–#49, and #50 for spec 002)
 - [x] T003 Confirm the baseline: run `mvn test` on the branch and note the test count in the T001 pull request (#44)
 
 ---
@@ -64,21 +64,24 @@ it here and adds its PR number, e.g. `- [x] T016 … (#31)`, in the same pull re
 ### Tests for User Story 2 ⚠️ (write first, see them fail)
 
 - [ ] T007 [P] [US2] Write `src/test/java/org/reactome/run/RunReportTest.java`: outcomes per `data-model.md` Resource outcome.stage, .status (`SUCCEEDED`, `FAILED`, `NOT_RUN`), .attempts and .reason; summary format per `contracts/cli.md` "Final summary"; exit status per `data-model.md` Run report (1 on any `FAILED` or `NOT_RUN`, else 0); reasons pass through `SafeMessages.describe`; many threads recording failures at once, repeated 100 times, lose none (SC-003, FR-009)
-- [ ] T008 [P] [US2] Write `src/test/java/org/reactome/run/RunCommandTest.java` with fake retriever and creator factories (no network, no graph database): a resource that always fails is tried 4 times, logged "attempt n of 4" (FR-010), named in the summary, exit 1; one that fails once then succeeds gives exit 0 and the retry is logged; with `-d -i`, a resource whose download failed is `NOT_RUN` and the others are inserted (FR-008); an insertion that throws is recorded and the next resource is still inserted (FR-024); an insertion failure alone gives exit 1 Also: an exception the run does not handle gives exit status 3 (research R18).
-- [ ] T009 [P] [US2] Write `src/test/java/org/reactome/run/ResourceFactoryTest.java`: for every resource in `identifier-resources.json`, the retriever, processor and creator class names resolve to classes that exist, with the constructors `Main` uses today (including the PharmacoDB, OMIM, CTDGene, EnsEMBL and OtherIdentifiers cases); nothing is constructed that reads the network or a graph database
-- [ ] T010 [P] [US2] Add to `src/test/java/org/reactome/run/RunCommandTest.java`: a resource with two downloads, the second failing, is `FAILED` as a whole and not inserted, and its first file is not counted as success (spec Edge Cases: several files)
-- [ ] T011 [P] [US2] Write `src/test/java/org/reactome/referencecreators/WriteResultCheckTest.java` with the mocked session in `src/test/java/org/reactome/graphdb/MockGraphDatabaseSession.java`: each write the creators send (`DatabaseIdentifierReferenceCreator`, `ReferenceSequenceReferenceCreator`, `OtherIdentifiersCreator`, `GraphNode.insertNode`) has its result consumed, and a write that fails throws from that creator, not from the next query (FR-028, research R16)
+- [ ] T008 [P] [US2] Write `src/test/java/org/reactome/run/RunCommandTest.java` with fake retriever and creator factories (no network, no graph database): a resource that always fails is tried 4 times, logged "attempt n of 4" (FR-010), named in the summary, exit 1; one that fails once then succeeds gives exit 0 and the retry is logged; with `-d -i`, a resource whose download failed is `NOT_RUN` and the others are inserted (FR-008); an insertion that throws is recorded and the next resource is still inserted (FR-024); an insertion failure alone gives exit 1
+- [ ] T009 [US2] Add to `src/test/java/org/reactome/run/RunCommandTest.java`, with a fake wait that records what it is asked for (FR-029, research R19): a resource that always fails is waited for 1, 5 and 15 minutes in that order before attempts 2, 3 and 4; a resource that succeeded is never waited for; each wait is logged with the resources it is for; and the production wait list is exactly 1, 5 and 15 minutes. Each attempt's log line passes through `SafeMessages.describe` (a failing URL with a query string does not appear in the log)
+- [ ] T010 [P] [US2] Write `src/test/java/org/reactome/MainTest.java`: `Main.exitStatusFor` returns the run's status, and 3 for a run that throws, with the exception logged (research R18)
+- [ ] T011 [P] [US2] Write `src/test/java/org/reactome/run/ResourceFactoryTest.java`: for every resource in `identifier-resources.json`, the retriever, processor and creator class names resolve to classes that exist, with the constructors `Main` uses today (including the PharmacoDB, OMIM, CTDGene, EnsEMBL and OtherIdentifiers cases); nothing is constructed that reads the network or a graph database
+- [ ] T012 [US2] Add to `src/test/java/org/reactome/run/RunCommandTest.java`: a resource with two downloads, the second failing, is `FAILED` as a whole and not inserted, and its first file is not counted as success (spec Edge Cases: several files)
+- [ ] T013 [P] [US2] Write `src/test/java/org/reactome/referencecreators/WriteResultCheckTest.java` with the mocked session in `src/test/java/org/reactome/graphdb/MockGraphDatabaseSession.java`: each write the creators send (`DatabaseIdentifierReferenceCreator`, `ReferenceSequenceReferenceCreator`, `OtherIdentifiersCreator`, `GraphNode.insertNode`) has its result consumed, and a write that fails throws from that creator, not from the next query (FR-028, research R16)
 
 ### Implementation for User Story 2
 
-- [ ] T012 [US2] Implement `src/main/java/org/reactome/run/RunReport.java`: thread-safe outcomes (`ConcurrentHashMap`, research R4) per `data-model.md` Resource outcome (stage, status, attempts, reason) and Run report (summary, exit status), so T007 passes
-- [ ] T013 [US2] Add `src/main/java/org/reactome/run/ResourceFactory.java`: finds a resource's retriever, processor and creator by name, moving the reflection and the special cases (PharmacoDB, OMIM, CTDGene, EnsEMBL, OtherIdentifiers) out of `src/main/java/org/reactome/Main.java` unchanged in behaviour, so T009 passes
-- [ ] T014 [US2] Implement `src/main/java/org/reactome/run/RunCommand.java`: downloads in parallel with 4 attempts (research R5), recording each in `RunReport`; insertions one resource at a time, skipping any whose download failed in this run and recording any exception without stopping (FR-024); returns the exit status per `contracts/cli.md` "Exit status" (0 or 1); so T008 and T010 pass
-- [ ] T015 [US2] In `src/main/java/org/reactome/referencecreators/DatabaseIdentifierReferenceCreator.java`, `src/main/java/org/reactome/referencecreators/ReferenceSequenceReferenceCreator.java`, `src/main/java/org/reactome/resource/otheridentifiers/OtherIdentifiersCreator.java` and `src/main/java/org/reactome/graphnodes/GraphNode.java`, call `consume()` on every write result; add a close method to `src/main/java/org/reactome/graphdb/ReactomeGraphDatabase.java` that `RunCommand` calls before returning; so T011 passes
-- [ ] T016 [US2] Reduce `src/main/java/org/reactome/Main.java` to parsing arguments, calling `RunCommand`, logging the summary and calling `System.exit` with its status; remove the `LinkedHashSet` retry code Catch any exception `RunCommand` did not handle, log it and exit 3 (research R18, contracts/cli.md "Exit status").
-- [ ] T017 [US2] Document the exit statuses and the summary in `README.md`
+- [ ] T014 [US2] Implement `src/main/java/org/reactome/run/RunReport.java`: thread-safe outcomes (`ConcurrentHashMap`, research R4) per `data-model.md` Resource outcome (stage, status, attempts, reason) and Run report (summary, exit status), so T007 passes
+- [ ] T015 [US2] Add `src/main/java/org/reactome/run/ResourceFactory.java`: finds a resource's retriever, processor and creator by name, moving the reflection and the special cases (PharmacoDB, OMIM, CTDGene, EnsEMBL, OtherIdentifiers) out of `src/main/java/org/reactome/Main.java` unchanged in behaviour, so T011 passes
+- [ ] T016 [US2] Implement `src/main/java/org/reactome/run/RunCommand.java`: downloads in parallel with 4 attempts (research R5) and, before each retry, the wait from the list it is given (research R19), recording each attempt in `RunReport` and logging it through `SafeMessages.describe`; insertions one resource at a time, skipping any whose download failed in this run and recording any exception without stopping (FR-024); returns the exit status per `contracts/cli.md` "Exit status" (0 or 1); so T008, T009 and T012 pass
+- [ ] T017 [US2] In `src/main/java/org/reactome/referencecreators/DatabaseIdentifierReferenceCreator.java`, `src/main/java/org/reactome/referencecreators/ReferenceSequenceReferenceCreator.java`, `src/main/java/org/reactome/resource/otheridentifiers/OtherIdentifiersCreator.java` and `src/main/java/org/reactome/graphnodes/GraphNode.java`, call `consume()` on every write result; add a close method to `src/main/java/org/reactome/graphdb/ReactomeGraphDatabase.java` that `RunCommand` calls before returning; so T013 passes
+- [ ] T018 [US2] Reduce `src/main/java/org/reactome/Main.java` to parsing arguments, calling `RunCommand`, logging the summary and calling `System.exit` with its status; remove the `LinkedHashSet` retry code. Add `static int exitStatusFor(Callable<Integer>)`, which logs any exception `RunCommand` did not handle and returns 3 (research R18, contracts/cli.md "Exit status"), so T010 passes
+- [ ] T019 [US2] Document the exit statuses, the waits between attempts and the summary in `README.md`
+- [ ] T020 [US2] In the US2 pull request's description, warn the release team that the 8 ZINC15 resources (#38) fail every download, so the next release will stop at the download job until they are removed from `src/main/resources/identifier-resources.json` in a code pull request or #38 is fixed (spec Clarifications 2026-12-25, research R15); comment the same on #38
 
-**Checkpoint**: a run with any failed resource exits 1 and says which; T007, T008, T010, T011 seen failing on the old code (T009 guards the move and may pass at once).
+**Checkpoint**: a run with any failed resource exits 1 and says which; T007, T008, T009, T010, T012, T013 seen failing on the old code (T011 guards the move and may pass at once).
 
 ---
 
@@ -90,21 +93,22 @@ it here and adds its PR number, e.g. `- [x] T016 … (#31)`, in the same pull re
 
 ### Tests for User Story 1 ⚠️ (write first, see them fail)
 
-- [ ] T018 [P] [US1] Write `src/test/java/org/reactome/retrievers/BasicFileRetrieverResponseTest.java` with a local `com.sun.net.httpserver.HttpServer`: 404 and 500 fail (already true, guarded here); 204 fails; an `http`→`https` 301 fails with the status and the target host only, no path or query (FR-002); each leaves an existing file byte for byte and no `.part` file; with no previous file, none is created; a 200 is saved byte for byte; a 503 failure is an `HttpStatusException`; a 200 with `Content-Type: text/html` fails, and the same answer succeeds for a download whose entry has `htmlExpected` (FR-025); the request sends `Accept: */*`
-- [ ] T019 [P] [US1] Add to `src/test/java/org/reactome/DownloadInfoTest.java` (new): a download entry with `"htmlExpected": true` gives `isHtmlExpected()` true, and one without it gives false, per `data-model.md` Resource.downloads[].htmlExpected
-- [ ] T020 [P] [US1] Write `src/test/java/org/reactome/retrievers/TruncatedChunkedResponseTest.java` with a raw `java.net.ServerSocket` server that sends a chunked 200 and closes inside a chunk, and one that closes before the final zero-length chunk: the download fails and the existing file is unchanged (research R2; this proves the JDK behaviour the plan relies on)
-- [ ] T021 [P] [US1] Add to `src/test/java/org/reactome/retrievers/BasicFileRetrieverResponseTest.java` a body shorter than its `Content-Length` whose URL has a query string: the failure message has no query string (research R12)
+- [ ] T021 [P] [US1] Write `src/test/java/org/reactome/retrievers/BasicFileRetrieverResponseTest.java` with a local `com.sun.net.httpserver.HttpServer`: 404 and 500 fail (already true, guarded here); 204 fails; an `http`→`https` 301 fails with the status and the target host only, no path or query (FR-002); each leaves an existing file byte for byte and no `.part` file; with no previous file, none is created; a 200 is saved byte for byte; a 503 failure is an `HttpStatusException`; a 200 with `Content-Type: text/html` fails, and the same answer succeeds for a download whose entry has `htmlExpected` (FR-025); the request sends `Accept: */*`
+- [ ] T022 [P] [US1] Add to `src/test/java/org/reactome/DownloadInfoTest.java` (new): a download entry with `"htmlExpected": true` gives `isHtmlExpected()` true, and one without it gives false, per `data-model.md` Resource.downloads[].htmlExpected
+- [ ] T023 [P] [US1] Write `src/test/java/org/reactome/retrievers/TruncatedChunkedResponseTest.java` with a raw `java.net.ServerSocket` server that sends a chunked 200 and closes inside a chunk, and one that closes before the final zero-length chunk: the download fails and the existing file is unchanged (research R2; this proves the JDK behaviour the plan relies on)
+- [ ] T024 [US1] Add to `src/test/java/org/reactome/retrievers/BasicFileRetrieverResponseTest.java` a body shorter than its `Content-Length` whose URL has a query string: the failure message has no query string (research R12)
+- [ ] T025 [P] [US1] Write `src/test/java/org/reactome/run/SharedLocalNameConfigurationTest.java`: download entries in `src/main/resources/identifier-resources.json` that share a `localName` (ENZYME and ExplorEnz `IntEnz.dat`; GTPLigands and PharmacoDB `gtp-ligands.csv`) have the same URL and the same `htmlExpected` (`data-model.md` Resource.downloads[].htmlExpected, research R1)
 
 ### Implementation for User Story 1
 
-- [ ] T022 [US1] Add a private `checkFileResponse` (not `checkResponse`, which ZINC and GtoPdb already declare privately) at the start of `transferResponseBody` in `src/main/java/org/reactome/retrievers/BasicFileRetriever.java`: any status but 200 throws `HttpStatusException`; a 3xx message uses `SafeMessages.describeRedirect` (host only); so T018 passes It also refuses a `Content-Type` containing `html` unless `getDownloadable().isHtmlExpected()`, and `downloadFile` sends `Accept: */*` instead of the header that prefers `text/html` (research R1, #32).
-- [ ] T023 [US1] Add `isHtmlExpected()` to `DownloadInfo.Downloadable` in `src/main/java/org/reactome/DownloadInfo.java`, reading `data-model.md` Resource.downloads[].htmlExpected (default false), so T019 passes
-- [ ] T024 [US1] Before merging, run the content-type survey in quickstart §2 on the release server and set `"htmlExpected": true` in `src/main/resources/identifier-resources.json` for each download whose real file is served as HTML (none expected); paste the survey in the pull request
-- [ ] T025 [US1] Change the "Incomplete download of" message in `src/main/java/org/reactome/retrievers/BasicFileRetriever.java` to use `SafeMessages.describeUrl`, so T021 passes
-- [ ] T026 [US1] Give the listing fetch in `src/main/java/org/reactome/resource/flybase/FlyBaseFileRetriever.java` (it reads the body itself with `URL.openStream()`, line 85, research R3) the same status check, with a test in `src/test/java/org/reactome/resource/flybase/FlyBaseFileRetrieverTest.java`
-- [ ] T027 [US1] Run the existing COSMIC, Pharos, GtoPdb, ZINC and authentication retriever tests to confirm their own status handling still works with T022 (`mvn test`)
+- [ ] T026 [US1] Add a private `checkFileResponse` (not `checkResponse`, which ZINC and GtoPdb already declare privately) at the start of `transferResponseBody` in `src/main/java/org/reactome/retrievers/BasicFileRetriever.java`: any status but 200 throws `HttpStatusException`; a 3xx message uses `SafeMessages.describeRedirect` (host only); and refuses a `Content-Type` containing `html` unless `getDownloadable().isHtmlExpected()`; `downloadFile` sends `Accept: */*` instead of the header that prefers `text/html` (research R1, #32); so T021 passes
+- [ ] T027 [US1] Add `isHtmlExpected()` to `DownloadInfo.Downloadable` in `src/main/java/org/reactome/DownloadInfo.java`, reading `data-model.md` Resource.downloads[].htmlExpected (default false), so T022 passes
+- [ ] T028 [US1] Before merging, run the content-type survey in quickstart §2 on the release server and set `"htmlExpected": true` in `src/main/resources/identifier-resources.json` for each download whose real file is served as HTML, keeping entries that share a `localName` in agreement so T025 passes; paste the survey in the pull request
+- [ ] T029 [US1] Change the "Incomplete download of" message in `src/main/java/org/reactome/retrievers/BasicFileRetriever.java` to use `SafeMessages.describeUrl`, so T024 passes
+- [ ] T030 [US1] Give the listing fetch in `src/main/java/org/reactome/resource/flybase/FlyBaseFileRetriever.java` (it reads the body itself with `URL.openStream()`, line 85, research R3) the same status check but not the HTML refusal (the listing is an HTML page; research R3), with a test in `src/test/java/org/reactome/resource/flybase/FlyBaseFileRetrieverTest.java` that an error status fails and an HTML listing does not
+- [ ] T031 [US1] Run the existing COSMIC, Pharos, GtoPdb, ZINC and authentication retriever tests to confirm their own status handling still works with T026 (`mvn test`)
 
-**Checkpoint**: no failure kind in User Story 1 changes an existing file (SC-001); T018–T021 seen failing on the old code (T020 may already pass: say so in the pull request).
+**Checkpoint**: no failure kind in User Story 1 changes an existing file (SC-001); T021–T024 and T025's HTML half seen failing on the old code (T023 may already pass, and T025 may pass before T028 sets any value: say so in the pull request).
 
 ---
 
@@ -116,16 +120,16 @@ it here and adds its PR number, e.g. `- [x] T016 … (#31)`, in the same pull re
 
 ### Tests for User Story 3 ⚠️ (write first, see them fail)
 
-- [ ] T028 [P] [US3] Write `src/test/java/org/reactome/run/ResourceNamesTest.java`: names checked exactly against `data-model.md` Resource.name (case-sensitive, not trimmed); `COMSIC`, `""` and `" HGNC"` unknown; `cosmic` unknown with "did you mean COSMIC?"; a mix of known and unknown refused as a whole; message format per `contracts/cli.md` "`-r` names" `HGNC,HGNC` refused as a repeated name (FR-027).
-- [ ] T029 [P] [US3] Add to `src/test/java/org/reactome/run/RunCommandTest.java`: an unknown `-r` name returns exit status 2 with no retriever, processor or creator called, and the configuration file is not read
+- [ ] T032 [P] [US3] Write `src/test/java/org/reactome/run/ResourceNamesTest.java`: names checked exactly against `data-model.md` Resource.name (case-sensitive, not trimmed); `COMSIC`, `""` and `" HGNC"` unknown; `cosmic` unknown with "did you mean COSMIC?"; a mix of known and unknown refused as a whole; message format per `contracts/cli.md` "`-r` names"; `HGNC,HGNC` refused as a repeated name (FR-027)
+- [ ] T033 [P] [US3] Add to `src/test/java/org/reactome/run/RunCommandTest.java`: an unknown `-r` name returns exit status 2 with no retriever, processor or creator called, and the configuration file is not read
 
 ### Implementation for User Story 3
 
-- [ ] T030 [US3] Implement `src/main/java/org/reactome/run/ResourceNames.java`: match each name per `data-model.md` Resource.name against the keys of `identifier-resources.json`, and build the message with the `-l` list, so T028 passes Refuse a name given more than once (FR-027).
-- [ ] T031 [US3] Call `ResourceNames` first in `src/main/java/org/reactome/run/RunCommand.java`, before `ConfigParser` is set, returning 2 on unknown names, so T029 passes
-- [ ] T032 [US3] Document `-r` checking and exit status 2 in `README.md` and in the usage text in `src/main/java/org/reactome/Main.java`
+- [ ] T034 [US3] Implement `src/main/java/org/reactome/run/ResourceNames.java`: match each name per `data-model.md` Resource.name against the keys of `identifier-resources.json`, and build the message with the `-l` list; refuse a name given more than once (FR-027); so T032 passes
+- [ ] T035 [US3] Call `ResourceNames` first in `src/main/java/org/reactome/run/RunCommand.java`, before `ConfigParser` is set, returning 2 on unknown names, so T033 passes
+- [ ] T036 [US3] Document `-r` checking and exit status 2 in `README.md` and in the usage text in `src/main/java/org/reactome/Main.java`
 
-**Checkpoint**: SC-004 holds; T028, T029 seen failing on the old code.
+**Checkpoint**: SC-004 holds; T032, T033 seen failing on the old code.
 
 ---
 
@@ -137,21 +141,21 @@ it here and adds its PR number, e.g. `- [x] T016 … (#31)`, in the same pull re
 
 ### Tests for User Story 5 ⚠️ (write first, see them fail)
 
-- [ ] T033 [P] [US5] Write `src/test/java/org/reactome/retrievers/UniProtMapperRetrieverTest.java` (graph database and curl replaced by test seams, research R9): a batch failing after earlier batches succeeded leaves the previous file unchanged and creates none if there was none; a curl non-zero exit fails the download; a job status `ERROR` or `FAILED` fails at once without waiting; a full success writes the header and every pair Also: a job status `NEW` keeps polling, `FAILED` and `ABORTED` fail at once like `ERROR`, and every curl command line carries `--connect-timeout` and `--max-time` (research R9, R17).
-- [ ] T034 [P] [US5] Write `src/test/java/org/reactome/retrievers/SelfReferringUniProtRetrieverTest.java`: two successive refreshes leave the file with each accession once (no appending, research R8); a failure part way leaves the previous file
-- [ ] T035 [P] [US5] Write `src/test/java/org/reactome/retrievers/SingleRetrieverWriteTest.java`: a stale `<localName>.<UUID>.part` from a killed run is removed before writing; `<localName>.x.part`, and `<otherName>.<UUID>.part` where `otherName` starts with `localName.`, are not; and the written file keeps umask permissions (FR-020, `data-model.md` Download)
-- [ ] T036 [P] [US5] Write tests in `src/test/java/org/reactome/resource/flybase/FlyBaseFileRetrieverTest.java` and `src/test/java/org/reactome/resource/pharostargets/PharosTargetsFileRetrieverTest.java` with a local server that accepts the connection and never answers: the FlyBase listing fetch and the Pharos request fail after their read timeout (FR-026)
+- [ ] T037 [P] [US5] Write `src/test/java/org/reactome/retrievers/UniProtMapperRetrieverTest.java` (graph database and curl replaced by test seams, research R9): a batch failing after earlier batches succeeded leaves the previous file unchanged and creates none if there was none; a curl non-zero exit fails the download; a job status `ERROR` or `FAILED` fails at once without waiting; a full success writes the header and every pair; a job status `NEW` keeps polling, and `FAILED` and `ABORTED` fail at once like `ERROR`; a results answer of 200 that is an error message, an HTML page or empty fails the download (FR-030), while `failedIds` are logged with their count and do not; every curl command line carries `--connect-timeout` and `--max-time` (research R9, R17)
+- [ ] T038 [P] [US5] Write `src/test/java/org/reactome/retrievers/SelfReferringUniProtRetrieverTest.java`: two successive refreshes leave the file with each accession once (no appending, research R8); a failure part way leaves the previous file
+- [ ] T039 [P] [US5] Write `src/test/java/org/reactome/retrievers/SingleRetrieverWriteTest.java`: a stale `<localName>.<UUID>.part` from a killed run is removed before writing; `<localName>.x.part`, and `<otherName>.<UUID>.part` where `otherName` starts with `localName.`, are not; and the written file keeps umask permissions (FR-020, `data-model.md` Download)
+- [ ] T040 [P] [US5] Write tests in `src/test/java/org/reactome/resource/flybase/FlyBaseFileRetrieverTest.java`, `src/test/java/org/reactome/resource/pharostargets/PharosTargetsFileRetrieverTest.java` and `src/test/java/org/reactome/resource/pharosligands/PharosLigandsFileRetrieverTest.java` with a local server that accepts the connection and never answers, timeouts set to one second: the FlyBase listing fetch and both Pharos requests fail after their read timeout (FR-026, research R17)
 
 ### Implementation for User Story 5
 
-- [ ] T037 [US5] Move `writeLocalFile` and `LocalFileWriter` from `src/main/java/org/reactome/retrievers/BasicFileRetriever.java` to `src/main/java/org/reactome/retrievers/SingleRetriever.java` unchanged, and add the stale `.part` clean-up for the same target, matching only `<localName>.<UUID>.part` exactly per `data-model.md` Download, so T035 passes
-- [ ] T038 [US5] Rewrite `downloadFile` in `src/main/java/org/reactome/retrievers/SelfReferringUniProtRetriever.java` to write all lines in one `writeLocalFile` call, so T034 passes
-- [ ] T039 [US5] Rewrite `downloadFile` in `src/main/java/org/reactome/retrievers/UniProtMapperRetriever.java` to collect every batch, then write header and pairs in one `writeLocalFile` call; run curl with `--fail --show-error`, check every process's exit status, fail on job status `ERROR`, `FAILED` or `ABORTED` and keep polling on any other, and add `--connect-timeout 120 --max-time 600` to each curl call (research R9, R17); add the seams T033 needs; so T033 passes
-- [ ] T040 [US5] Check that `isFileZeroSize` in `src/main/java/org/reactome/retrievers/UniProtMapperRetriever.java` still reads the same file as `getLocalFilePath()` and that the 2-day rule re-downloads after a failure (FR-019); fix and test if not
-- [ ] T041 [US5] Set two-minute connect and read timeouts on the FlyBase listing fetch in `src/main/java/org/reactome/resource/flybase/FlyBaseFileRetriever.java` and on the GraphQL requests in `src/main/java/org/reactome/resource/pharostargets/PharosTargetsFileRetriever.java` and `src/main/java/org/reactome/resource/pharosligands/PharosLigandsFileRetriever.java` (research R17), so T036 passes
-- [ ] T042 [US5] Before merging, run quickstart §4 step 4 (a live UniProt-mapped download) and record the result in the pull request
+- [ ] T041 [US5] Move `writeLocalFile` and `LocalFileWriter` from `src/main/java/org/reactome/retrievers/BasicFileRetriever.java` to `src/main/java/org/reactome/retrievers/SingleRetriever.java` unchanged, and add the stale `.part` clean-up for the same target, matching only `<localName>.<UUID>.part` exactly per `data-model.md` Download, so T039 passes
+- [ ] T042 [US5] Rewrite `downloadFile` in `src/main/java/org/reactome/retrievers/SelfReferringUniProtRetriever.java` to write all lines in one `writeLocalFile` call, so T038 passes
+- [ ] T043 [US5] Rewrite `downloadFile` in `src/main/java/org/reactome/retrievers/UniProtMapperRetriever.java` to collect every batch, then write header and pairs in one `writeLocalFile` call; run curl with `--fail --show-error`, check every process's exit status, fail on job status `ERROR`, `FAILED` or `ABORTED` and keep polling on any other, parse each results answer with org.json and fail the batch unless it is an object with a `results` array, log `failedIds` with their count (FR-030), and add `--connect-timeout 120 --max-time 600` to each curl call (research R9, R17); add the seams T037 needs; so T037 passes
+- [ ] T044 [US5] Check that `isFileZeroSize` in `src/main/java/org/reactome/retrievers/UniProtMapperRetriever.java` still reads the same file as `getLocalFilePath()` and that the 2-day rule re-downloads after a failure (FR-019); fix and test if not
+- [ ] T045 [US5] Set two-minute connect and read timeouts on the FlyBase listing fetch in `src/main/java/org/reactome/resource/flybase/FlyBaseFileRetriever.java` and on the GraphQL requests in `src/main/java/org/reactome/resource/pharostargets/PharosTargetsFileRetriever.java` and `src/main/java/org/reactome/resource/pharosligands/PharosLigandsFileRetriever.java` (research R17), as fields the tests can set, so T040 passes
+- [ ] T046 [US5] Before merging, run quickstart §4 step 4 (a live UniProt-mapped download) and record the result in the pull request
 
-**Checkpoint**: SC-007 holds; T033–T036 seen failing on the old code.
+**Checkpoint**: SC-007 holds; T037–T040 seen failing on the old code.
 
 ---
 
@@ -165,26 +169,26 @@ it here and adds its PR number, e.g. `- [x] T016 … (#31)`, in the same pull re
 
 #### Tests ⚠️ (write first, see them fail)
 
-- [ ] T043 [P] [US6] Write `src/test/java/org/reactome/run/IdentifierPairCheckTest.java`: pair count per `data-model.md` Identifier pair count (sum of set sizes; for OtherIdentifiers, over species); 0 refused as "maps nothing" (FR-021); 1 below minimum refused with count and minimum (FR-022); exactly the minimum accepted; message names the resource and its local files per `contracts/cli.md` "Insert step"
-- [ ] T044 [P] [US6] Write `src/test/java/org/reactome/run/MinimumIdentifierPairsConfigurationTest.java`: every resource in `src/main/resources/identifier-resources.json` has `data-model.md` Resource.minimumIdentifierPairs as an integer of at least 1; a parsed entry without it, or with 0, is a configuration error
-- [ ] T045 [P] [US6] Add to `src/test/java/org/reactome/run/RunCommandTest.java`: a resource refused by the pair check gets status `FAILED`, its creator is never made, the next resource is inserted, and the exit status is 1 (FR-023)
-- [ ] T046 [P] [US6] Write `src/test/java/org/reactome/tools/IdentifierPairCounterTest.java` with fake processors: prints one `resource<TAB>pairs` line per resource, with the count per `data-model.md` Identifier pair count, makes no creator and inserts nothing, and reports a processor that throws without stopping the rest
+- [ ] T047 [P] [US6] Write `src/test/java/org/reactome/run/IdentifierPairCheckTest.java`: pair count per `data-model.md` Identifier pair count (sum of set sizes; for OtherIdentifiers, over species); 0 refused as "maps nothing" (FR-021); 1 below minimum refused with count and minimum (FR-022); exactly the minimum accepted; message names the resource and its local files per `contracts/cli.md` "Insert step"
+- [ ] T048 [P] [US6] Write `src/test/java/org/reactome/run/MinimumIdentifierPairsConfigurationTest.java`: every resource in `src/main/resources/identifier-resources.json` has `data-model.md` Resource.minimumIdentifierPairs as an integer of at least 1; a parsed entry without it, or with 0, is a configuration error
+- [ ] T049 [P] [US6] Add to `src/test/java/org/reactome/run/RunCommandTest.java`: a resource refused by the pair check gets status `FAILED`, its creator is never made, the next resource is inserted, and the exit status is 1 (FR-023)
+- [ ] T050 [P] [US6] Write `src/test/java/org/reactome/tools/IdentifierPairCounterTest.java` with fake processors: prints one `resource<TAB>pairs` line per resource, with the count per `data-model.md` Identifier pair count, makes no creator and inserts nothing, and reports a processor that throws without stopping the rest
 
 #### Implementation
 
-- [ ] T047 [US6] Add `getMinimumIdentifierPairs(String resourceName)` to `src/main/java/org/reactome/utils/ResourceJSONParser.java`, failing on a missing or invalid value per `data-model.md` Resource.minimumIdentifierPairs (never a default)
-- [ ] T048 [US6] Implement `src/main/java/org/reactome/run/IdentifierPairCheck.java`, counting pairs per `data-model.md` Identifier pair count and refusing per its outcome table (research R10), so T043 passes
-- [ ] T049 [US6] Call `IdentifierPairCheck` in `src/main/java/org/reactome/run/RunCommand.java` after the processor's map is built and before the creator is made, recording a refusal as `FAILED`, so T045 passes
-- [ ] T050 [US6] Add `"minimumIdentifierPairs": 1` to every resource in `src/main/resources/identifier-resources.json`, so T044 passes
-- [ ] T051 [US6] Implement `src/main/java/org/reactome/tools/IdentifierPairCounter.java`: runs each resource's processor through `ResourceFactory` on the files already downloaded and prints `resource<TAB>pairs`, inserting nothing (research R11, quickstart §2), so T046 passes
-- [ ] T052 [US6] Document `minimumIdentifierPairs` and how to set it in `README.md`, per `contracts/identifier-resources.md`
+- [ ] T051 [US6] Add `getMinimumIdentifierPairs(String resourceName)` to `src/main/java/org/reactome/utils/ResourceJSONParser.java`, failing on a missing or invalid value per `data-model.md` Resource.minimumIdentifierPairs (never a default)
+- [ ] T052 [US6] Implement `src/main/java/org/reactome/run/IdentifierPairCheck.java`, counting pairs per `data-model.md` Identifier pair count and refusing per its outcome table (research R10), so T047 passes
+- [ ] T053 [US6] Call `IdentifierPairCheck` in `src/main/java/org/reactome/run/RunCommand.java` after the processor's map is built and before the creator is made, recording a refusal as `FAILED`, so T049 passes
+- [ ] T054 [US6] Add `"minimumIdentifierPairs": 1` to every resource in `src/main/resources/identifier-resources.json`, so T048 passes
+- [ ] T055 [US6] Implement `src/main/java/org/reactome/tools/IdentifierPairCounter.java`: runs each resource's processor through `ResourceFactory` on the files already downloaded and prints `resource<TAB>pairs`, inserting nothing (research R11, quickstart §2), so T050 passes
+- [ ] T056 [US6] Document `minimumIdentifierPairs` and how to set it in `README.md`, per `contracts/identifier-resources.md`
 
 ### US6b: measured minimums: a second pull request
 
-- [ ] T053 [US6] Run `IdentifierPairCounter` on the release server after a download run (quickstart §2) and keep its output for the pull request
-- [ ] T054 [US6] Set each resource's `minimumIdentifierPairs` in `src/main/resources/identifier-resources.json` to about half its measured count, rounded down to two significant figures (`data-model.md` Resource.minimumIdentifierPairs; contracts/identifier-resources.md "Setting it"); paste the counts and the values in the pull request A ZINC resource the counter cannot process (ZINC15 behind its CAPTCHA, #38) keeps minimum 1, with the reason in the pull request (research R11).
+- [ ] T057 [US6] Run `IdentifierPairCounter` on the release server after a download run (quickstart §2) and keep its output for the pull request
+- [ ] T058 [US6] Set each resource's `minimumIdentifierPairs` in `src/main/resources/identifier-resources.json` to about half its measured count, rounded down to two significant figures (`data-model.md` Resource.minimumIdentifierPairs; contracts/identifier-resources.md "Setting it"); paste the counts and the values in the pull request; a ZINC resource the counter cannot process (ZINC15 behind its CAPTCHA, #38) keeps minimum 1, with the reason in the pull request (research R11)
 
-**Checkpoint**: SC-008 holds; T043–T046 seen failing on the old code.
+**Checkpoint**: SC-008 holds; T047–T050 seen failing on the old code.
 
 ---
 
@@ -196,25 +200,25 @@ it here and adds its PR number, e.g. `- [x] T016 … (#31)`, in the same pull re
 
 ### Tests for User Story 4 ⚠️ (write first, see them fail)
 
-- [ ] T055 [P] [US4] Extend `src/test/java/org/reactome/resource/cosmic/COSMICFileProcessorTest.java`, through a seam that receives each ReferenceGeneProduct's own ordered gene names (not the flattened `mapUniProtIdentifiersToCosmicGeneNames`, research R13), with spec US4 acceptance scenarios 1–5: primary-name match linked to that name only; synonym-only match not linked (TADA2A with synonym ADA2); no gene names not linked; two ReferenceGeneProducts on one accession each contribute their primary name; nothing matching is refused as today (FR-015)
+- [ ] T059 [P] [US4] Extend `src/test/java/org/reactome/resource/cosmic/COSMICFileProcessorTest.java`, through a seam that receives each ReferenceGeneProduct's own ordered gene names (not the flattened `mapUniProtIdentifiersToCosmicGeneNames`, research R13), with spec US4 acceptance scenarios 1–5: primary-name match linked to that name only; synonym-only match not linked (TADA2A with synonym ADA2); no gene names not linked; two ReferenceGeneProducts on one accession each contribute their primary name; nothing matching is refused as today (FR-015)
 
 ### Implementation for User Story 4
 
-- [ ] T056 [US4] Change `src/main/java/org/reactome/resource/cosmic/COSMICFileProcessor.java` (lines 44–48, research R13) to take only the first gene name of each ReferenceGeneProduct, skipping those with none, so T055 passes Add the seam T055 uses.
-- [ ] T057 [US4] Run the quickstart §3 checks against the current release's graph database (first gene name is the official symbol; accessions checked against UniProt first) and count the accession–symbol pairs removed and added on the same COSMIC file, with a sample of each, for the pull request (FR-016, SC-005)
+- [ ] T060 [US4] Change `src/main/java/org/reactome/resource/cosmic/COSMICFileProcessor.java` (lines 44–48, research R13) to take only the first gene name of each ReferenceGeneProduct, skipping those with none, and add the seam T059 uses, so T059 passes
+- [ ] T061 [US4] Run the quickstart §3 checks against the current release's graph database (first gene name is the official symbol; accessions checked against UniProt first) and count the accession–symbol pairs removed and added on the same COSMIC file, with a sample of each, for the pull request (FR-016, SC-005)
 
-**Checkpoint**: no COSMIC link is made through a synonym; T055 seen failing on the old code.
+**Checkpoint**: no COSMIC link is made through a synonym; T059 seen failing on the old code.
 
 ---
 
 ## Phase 9: Polish and cross-cutting
 
-- [ ] T058 [P] Check that `README.md` and the comments in `src/main/resources/identifier-resources.json` claim no more than the code does (CLAUDE.md review checklist)
-- [ ] T059 Once US1 has merged, update the "Not yet true everywhere" note under principle I in `.specify/memory/constitution.md`: the shared download now checks the status and refuses HTML, but per-resource column checks are still partial; bump the version (PATCH) as its Governance section says
-- [ ] T060 Open a follow-up issue for minimums per file or species in resources with several files (spec Edge Cases; research R11)
-- [ ] T061 Run the quickstart §4 live checks on the release server and record which ran in the last story's pull request
-- [ ] T062 After the first release run with these changes, confirm no resource was inserted with zero links (SC-009), compare each resource's link count with the previous release, and open an issue for any that dropped by more than half
-- [ ] T063 Close the issues this feature covers, as the plan's "Open issues this feature covers" table says (#26, #29, #30, #31, #35, #42), each with a comment listing the pull requests that delivered it; comment on #32 and #34 with what was done and what stays open
+- [ ] T062 [P] Check that `README.md` and the comments in `src/main/resources/identifier-resources.json` claim no more than the code does (CLAUDE.md review checklist)
+- [ ] T063 Once US1 has merged, update the "Not yet true everywhere" note under principle I in `.specify/memory/constitution.md`: the shared download now checks the status and refuses HTML, but per-resource column checks are still partial; bump the version (PATCH) as its Governance section says
+- [ ] T064 Open a follow-up issue for minimums per file or species in resources with several files (spec Edge Cases; research R11), and one for the limits research R16 leaves to spec 002 (static caches across resources in one JVM, the shared graph session used from parallel downloads), or add them to #50
+- [ ] T065 Run the quickstart §4 live checks on the release server and record which ran in the last story's pull request
+- [ ] T066 After the first release run with these changes, confirm no resource was inserted with zero links (SC-009), compare each resource's link count with the previous release, and open an issue for any that dropped by more than half
+- [ ] T067 Close the issues this feature covers, as the plan's "Open issues this feature covers" table says (#26, #29, #30, #31, #34, #35), each with a comment listing the pull requests that delivered it; comment on #32 and #42 with what was done and what stays open
 
 ---
 
@@ -225,12 +229,12 @@ it here and adds its PR number, e.g. `- [x] T016 … (#31)`, in the same pull re
 - **Setup (Phase 1)**: none. T001 and T002 can run at once.
 - **Foundational (Phase 2)**: none; blocks US1 and US2 (they use `SafeMessages`).
 - **US2 (Phase 3)**: after Phase 2. Blocks US3 and US6, which change `RunCommand`.
-- **US1 (Phase 4)**: after US2, whose pull request brings Phase 2 (`SafeMessages`). T024 (the content-type survey) before merging.
+- **US1 (Phase 4)**: after US2, whose pull request brings Phase 2 (`SafeMessages`). T028 (the content-type survey) before merging.
 - **US3 (Phase 5)**: after US2.
-- **US5 (Phase 6)**: independent of every other story; T037 touches `BasicFileRetriever.java`, as T022 and T025 do, so merge US1 first or expect a small conflict.
-- **US6 (Phase 7)**: after US2 (T049 uses `RunCommand`, T051 uses `ResourceFactory`). US6b after US6a has merged and been run on the release server.
+- **US5 (Phase 6)**: independent of every other story; T041 touches `BasicFileRetriever.java`, as T026 and T029 do, so merge US1 first or expect a small conflict.
+- **US6 (Phase 7)**: after US2 (T053 uses `RunCommand`, T055 uses `ResourceFactory`). US6b after US6a has merged and been run on the release server.
 - **US4 (Phase 8)**: independent; any time.
-- **Polish (Phase 9)**: T058 with each pull request; T059 after US1 has merged; T060 with the review fixes; T061–T063 at the end.
+- **Polish (Phase 9)**: T062 with each pull request; T063 after US1 has merged; T064 any time; T065–T067 at the end.
 
 ### Within each story
 
@@ -247,15 +251,15 @@ Tests first, seen failing; then the main code; then documentation. A task that s
 ## Parallel example: User Story 2
 
 ```text
-Together: T007 RunReportTest.java, T008 and T010 RunCommandTest.java, T009 ResourceFactoryTest.java, T011 WriteResultCheckTest.java.
-Then:     T012 RunReport → T013 ResourceFactory → T014 RunCommand → T015 write results → T016 Main → T017 README.
+Together: T007 RunReportTest.java, T008 (then T009 and T012) RunCommandTest.java, T010 MainTest.java, T011 ResourceFactoryTest.java, T013 WriteResultCheckTest.java.
+Then:     T014 RunReport → T015 ResourceFactory → T016 RunCommand → T017 write results → T018 Main → T019 README → T020 release-team warning.
 ```
 
 ## Parallel example: User Story 5
 
 ```text
-Together: T033 UniProtMapperRetrieverTest, T034 SelfReferringUniProtRetrieverTest, T035 stale .part test, T036 timeout tests.
-Then:     T037 (move writeLocalFile) → T038 and T039 (different files, can run together) → T040 → T041 timeouts → T042 live UniProt check.
+Together: T037 UniProtMapperRetrieverTest, T038 SelfReferringUniProtRetrieverTest, T039 stale .part test, T040 timeout tests.
+Then:     T041 (move writeLocalFile) → T042 and T043 (different files, can run together) → T044 → T045 timeouts → T046 live UniProt check.
 ```
 
 ## Implementation strategy
