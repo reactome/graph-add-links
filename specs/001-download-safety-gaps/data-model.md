@@ -1,0 +1,82 @@
+# Data model: Close download and linking safety gaps
+
+Phase 1 of [plan.md](./plan.md). This feature stores nothing new outside the
+repository; the "data" is what one run of the pipeline keeps in memory, plus one new
+key per resource in `identifier-resources.json`.
+
+## Resource (configuration)
+
+An entry under `"resources"` in `src/main/resources/identifier-resources.json`, keyed by
+its name. Existing fields are unchanged.
+
+| Field | Type | Rule |
+|---|---|---|
+| name (the key) | string | Exact, case-sensitive; the only valid spellings for `-r` (FR-011). |
+| `downloads` | array | Unchanged. |
+| `referenceDatabase`, `identifierType` | object, string | Unchanged. |
+| `minimumIdentifierPairs` | integer | **New, required.** At least 1. About half the pair count measured when it is set (R11). Changed only in a reviewed pull request. |
+
+Validation: a unit test reads every resource and fails if `minimumIdentifierPairs` is
+missing, not an integer, or below 1. At run time a missing or invalid value fails that
+resource with a configuration error (it never defaults).
+
+## Identifier pair count
+
+Computed, not stored. For a resource's processed file, the number of
+(source identifier, resource identifier) pairs: the sum of the sizes of the sets in
+`getSourceToResourceIdentifiers()`; for OtherIdentifiers, the same summed over every
+species. It counts what the file maps, before the creator filters anything against the
+graph database.
+
+| Count | Outcome |
+|---|---|
+| 0 | Refused: "maps nothing" (FR-021). |
+| 1 to minimum − 1 | Refused: count and minimum given (FR-022). |
+| minimum or more | Accepted; passed to the creator as today. |
+
+## Resource outcome (one run)
+
+What the run report holds for each resource asked for, by stage.
+
+| Field | Type | Notes |
+|---|---|---|
+| resourceName | string | A validated name. |
+| stage | `DOWNLOAD` or `INSERT` | |
+| status | `SUCCEEDED`, `FAILED`, or `NOT_RUN` | `NOT_RUN` for an insertion skipped because the download failed (FR-008). |
+| attempts | integer | Downloads only: 1 to 4 (R5). |
+| reason | string | For `FAILED` and `NOT_RUN`: the last failure, passed through `SafeMessages.describe` (no query strings, user info or credentials, FR-017). |
+
+A download skipped because its file is under 2 days old counts as `SUCCEEDED`; the
+retriever logs that it skipped it.
+
+### Transitions
+
+```text
+DOWNLOAD:  (start) -> attempt n -> SUCCEEDED
+                                -> failed, n < 4 -> attempt n+1
+                                -> failed, n = 4 -> FAILED (reason = last failure)
+
+INSERT:    download FAILED in this run           -> NOT_RUN
+           process -> pair check -> refused      -> FAILED
+                                 -> accepted -> create & insert -> SUCCEEDED / FAILED
+```
+
+## Run report
+
+Holds every resource outcome for one run; safe to write from parallel downloads
+(R4); read once all downloads, or all insertions, have finished.
+
+- **Summary** (logged once at the end, FR-006): attempts per resource stated, then one
+  line per `FAILED` or `NOT_RUN` resource with its stage and reason. Nothing is printed
+  for a run where all succeeded beyond a one-line "all N resources succeeded".
+- **Exit status** (FR-007): 1 if any outcome is `FAILED` or `NOT_RUN`, else 0. See
+  [contracts/cli.md](./contracts/cli.md).
+
+## Download (file write)
+
+Unchanged in shape; the rule is new for two retrievers (FR-018 to FR-020):
+
+- Content is written to `<localName>.<uuid>.part` beside the target, then moved over it
+  atomically; on any failure the `.part` file is deleted and the target is untouched.
+- Before writing, stale `<localName>.*.part` files of the same target are deleted.
+- The file gets the permissions a direct write would (process umask), as today.

@@ -1,0 +1,30 @@
+# Contract: `minimumIdentifierPairs` in identifier-resources.json
+
+Every entry under `"resources"` in `src/main/resources/identifier-resources.json` gains
+one required key:
+
+```json
+"HGNC": {
+    "identifierType": "DatabaseIdentifier",
+    "downloads": [ ... ],
+    "referenceDatabase": { ... },
+    "minimumIdentifierPairs": 21000
+}
+```
+
+(The number is illustrative; real values come from the measurement in
+[quickstart.md](../quickstart.md).)
+
+- **Meaning**: the fewest source-to-resource identifier pairs the resource's processed
+  file may map before the run refuses it (spec FR-022). A pair is one source identifier
+  (usually a UniProt accession) with one resource identifier; see
+  [data-model.md](../data-model.md).
+- **Type**: integer, 1 or more. Missing, non-integer, or below 1 fails the resource with
+  a configuration error at run time, and fails the unit test that checks every resource.
+- **Setting it**: about half the pair count measured with
+  `org.reactome.tools.IdentifierPairCounter` on the current files, rounded down to two
+  significant figures.
+- **Changing it**: only in a pull request that says why (for example, the resource
+  genuinely shrank) and gives the new measured count. The run never lowers it by itself
+  and never compares with the previous release.
+- **New resources**: must add the key in the same pull request; the unit test enforces it.

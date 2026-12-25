@@ -27,6 +27,9 @@ file be used without anyone being told. Unchecked `-r` names only give a confusi
   decide that it is "too few" and refuse it? → A: A fixed number per resource, stored
   with the resource (as Orphanet's 1,000 pairs), set well below today's count (about
   half of it), and changed by hand when a resource genuinely shrinks.
+- After planning (research.md R2, R5, R10), agreed with the user: FR-003 narrowed to
+  bodies with an announced length or in chunks; FR-010 states the 4 attempts; SC-008
+  tests the one central check instead of each resource separately.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -37,7 +40,7 @@ each Reactome release, and the readers who follow the links it inserts.
 
 A release manager runs the downloads. One resource's server answers with an error
 page (a 404, a 500, or a login page behind a redirect) or the connection drops partway
-through a response whose length was not announced. Today that page or partial body can
+through a response sent in chunks. Today that page or partial body can
 be saved as the resource's file, then processed and inserted as if it were real data.
 After this change the download is refused, the previous good file is left as it was,
 and the resource counts as failed.
@@ -46,7 +49,7 @@ and the resource counts as failed.
 without anyone noticing, and it affects every resource that uses the shared download.
 
 **Independent Test**: against a local test server, answer a download with each of: a
-non-success status, a redirect, and a body cut short without a length; check the
+non-success status, a redirect, and a chunked body cut short; check the
 resource's existing file is unchanged and the download reports a failure.
 
 **Acceptance Scenarios**:
@@ -58,9 +61,9 @@ resource's existing file is unchanged and the download reports a failure.
    does not follow, **Then** the download fails naming the status (and where it was
    sent, without credentials or signed query strings), and the existing file is
    unchanged.
-3. **Given** the same, **When** the server's response has no announced length and the
-   connection ends before the response is complete, **Then** the download fails and
-   the existing file is unchanged.
+3. **Given** the same, **When** the server sends the response in chunks and the
+   connection ends before the last chunk, **Then** the download fails and the existing
+   file is unchanged.
 4. **Given** a resource with no previous file, **When** any of the above happens,
    **Then** no file is created for it.
 5. **Given** a normal successful response, **When** the resource is downloaded,
@@ -232,6 +235,9 @@ resource and the file, and nothing is inserted for it.
 - A success status other than 200 (such as 204 No Content) is a failure for a file
   download, because it carries no file.
 - A response that announces its length and is cut short already fails today; that stays.
+- A response with no announced length and no chunks, cut short by the connection
+  closing, looks complete and is saved; only the minimum pair count (User Story 6)
+  catches it.
 - An error status from a server whose body is a valid-looking file (a cached copy, say)
   still fails: the status decides, not the body.
 - A resource that downloads several files fails as a whole if any of its files fails,
@@ -270,7 +276,9 @@ resource and the file, and nothing is inserted for it.
 - **FR-002**: A file download MUST fail when the server answers with a redirect that is
   not followed, naming the status and the target host only.
 - **FR-003**: A file download MUST fail when the connection ends before the response is
-  complete, whether or not the server announced its length.
+  complete, whether the server announced its length or sent the body in chunks. A body
+  with neither, ended only by the server closing the connection, cannot be told apart
+  from a complete one; User Story 6's minimum pair count is what catches it.
 - **FR-004**: A failed download MUST leave no partial or temporary file where the
   processing step would read it.
 - **FR-005**: These checks MUST apply to every resource that uses the shared download,
@@ -287,8 +295,8 @@ resource and the file, and nothing is inserted for it.
   failed MUST NOT be inserted; the other resources MUST still be processed.
 - **FR-009**: Recording which resources failed MUST be safe while resources download in
   parallel: no failure may be lost or recorded wrongly.
-- **FR-010**: The number of attempts per resource MUST stay as it is today, and be
-  stated in the log.
+- **FR-010**: The number of attempts per resource MUST stay as it is today, 4 (once,
+  then 3 retries), and each retry MUST be logged as "attempt n of 4".
 
 **Resource names (User Story 3)**
 
@@ -366,8 +374,9 @@ resource and the file, and nothing is inserted for it.
 - **SC-006**: Every new test is seen to fail without its change, as CLAUDE.md requires.
 - **SC-007**: In tests, a download interrupted at any point never changes a resource's
   existing file, for every download that writes its own file.
-- **SC-008**: For every resource, an empty file, a header-only file and an HTML error
-  page are each refused in tests, and none of them leads to an insertion.
+- **SC-008**: In tests, a processed file that maps no pairs, or fewer than the minimum,
+  is refused on the one path every resource's insertion takes, and leads to no
+  insertion; and every resource in the resource list has a valid minimum.
 - **SC-009**: On the next release run, no resource is inserted with zero links.
 
 ## Assumptions
