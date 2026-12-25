@@ -97,6 +97,7 @@ Paths under `src/main/java/org/reactome/` unless shown otherwise; **new** marks 
 ```text
 Main.java                                  # parse args, call RunCommand, System.exit(status)
 run/RunCommand.java                        # new: -r check, downloads, insertions, summary, status
+run/ResourceFactory.java                   # new: finds a resource's retriever, processor and creator by name
 run/RunReport.java                         # new: per-resource outcomes (thread-safe), summary, exit status
 run/ResourceNames.java                     # new: validate -r names, case-only suggestion (US3)
 run/IdentifierPairCheck.java               # new: count pairs, compare with minimum (US6)
@@ -114,7 +115,8 @@ src/main/resources/identifier-resources.json   # minimumIdentifierPairs per reso
 README.md                                  # exit status, -r checking, minimums
 
 src/test/java/org/reactome/
-├── run/RunCommandTest.java, RunReportTest.java, ResourceNamesTest.java, IdentifierPairCheckTest.java   # new
+├── run/RunCommandTest.java, RunReportTest.java, ResourceNamesTest.java, IdentifierPairCheckTest.java, ResourceFactoryTest.java   # new
+├── tools/IdentifierPairCounterTest.java               # new
 ├── run/MinimumIdentifierPairsConfigurationTest.java   # new: every resource has a valid minimum
 ├── retrievers/BasicFileRetrieverResponseTest.java     # new: statuses, redirect, cut-short chunked body
 ├── retrievers/UniProtMapperRetrieverTest.java, SelfReferringUniProtRetrieverTest.java   # new
@@ -142,7 +144,8 @@ gets the adversarial review in CLAUDE.md.
 3. **US3, `-r` names.** Small, after 1 (it uses `RunCommand`).
 4. **US5, whole-file writes and UniProt curl checks.**
 5. **US6a, central pair check (minimum 1 for all) and `IdentifierPairCounter`.** After 1.
-6. **US6b, measured minimums.** After running the counter on the release server.
+6. **US6b, measured minimums.** After running the counter on the release server, and
+   before the next release run: until then every minimum is 1 (spec, Edge Cases).
 7. **US4, COSMIC primary name.** Any time; needs the graph-database checks in
    quickstart §3 for its description.
 

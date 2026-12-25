@@ -30,6 +30,10 @@ file be used without anyone being told. Unchecked `-r` names only give a confusi
 - After planning (research.md R2, R5, R10), agreed with the user: FR-003 narrowed to
   bodies with an announced length or in chunks; FR-010 states the 4 attempts; SC-008
   tests the one central check instead of each resource separately.
+- After `/speckit-analyze`, agreed with the user: FR-024 added (one resource's failed
+  processing or insertion no longer stops the others); User Story 6's Independent Test
+  and scenario 1 aligned with SC-008; an edge case records that every minimum is 1 until
+  the measured minimums are set.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -99,8 +103,9 @@ not zero.
    status.
 4. **Given** many resources downloading at once, **When** several fail at the same
    moment, **Then** every one of them is retried and reported (none is lost).
-5. **Given** an insertion that fails, **When** the run ends, **Then** the exit status
-   is not zero (as today).
+5. **Given** an insertion that fails, **When** the run ends, **Then** the other
+   resources have still been inserted, the failed one is named in the summary, and the
+   exit status is not zero.
 
 ---
 
@@ -212,15 +217,16 @@ links than expected, and the run reports it as failed.
 **Why this priority**: it catches what User Stories 1 and 5 cannot: a file that
 arrived whole and with a success status, but is not the data.
 
-**Independent Test**: for each resource, process an empty file, a file with only the
-header, and a small HTML error page; check each is refused with a message naming the
-resource and the file, and nothing is inserted for it.
+**Independent Test**: on the path every resource's insertion takes, give a processed
+file that maps no pairs, and one that maps fewer than the resource's minimum; check each
+is refused with a message naming the resource and the file, and nothing is inserted for
+it. Check that every resource has a minimum.
 
 **Acceptance Scenarios**:
 
 1. **Given** any resource, **When** its file is empty, has only a header, or is an HTML
-   page, **Then** processing fails naming the resource and the file, and none of its
-   links is inserted.
+   page, so that it maps no pairs or fewer than the resource's minimum, **Then**
+   processing fails naming the resource and the file, and none of its links is inserted.
 2. **Given** any resource, **When** its file maps fewer links than that resource's
    minimum, **Then** processing fails, giving the count and the minimum.
 3. **Given** a resource refused this way, **When** the run ends, **Then** it is named in
@@ -258,6 +264,10 @@ resource and the file, and nothing is inserted for it.
 - A resource that genuinely has very few links still works: its minimum is about half
   its own count, however small. No resource is left without a minimum except as listed,
   with its reason, in the plan.
+- Until each resource's measured minimum is set (the second User Story 6 pull request),
+  every minimum is 1: a file that maps nothing is refused, but an error page that a
+  processor happens to read as a few pairs is not. The minimums are set before the
+  next release run.
 - A resource that genuinely shrinks below its minimum fails the run until its minimum
   is lowered by hand; comparing with the previous release's link count is not done.
 - Removing synonym matching drops some COSMIC links that were right (a protein whose
@@ -293,6 +303,9 @@ resource and the file, and nothing is inserted for it.
   downloaded or inserted.
 - **FR-008**: When downloads and insertions run together, a resource whose download
   failed MUST NOT be inserted; the other resources MUST still be processed.
+- **FR-024**: A failure processing or inserting one resource MUST NOT stop the
+  processing or insertion of the other resources; it is recorded and counts as failed
+  (FR-006, FR-007).
 - **FR-009**: Recording which resources failed MUST be safe while resources download in
   parallel: no failure may be lost or recorded wrongly.
 - **FR-010**: The number of attempts per resource MUST stay as it is today, 4 (once,
