@@ -42,10 +42,11 @@ the depth to the change. The reviewer's job is to break the change, not approve 
 
 - **Who**: not the person or session that wrote the change. A human, or a fresh
   agent session or subagent given only the diff, the touched files and this
-  checklist, not the author's reasoning, plus, if the pull request belongs to a
+  checklist (for a design-only pull request, also the "Design-only pull requests"
+  rules below), not the author's reasoning, plus, if the pull request belongs to a
   spec with open review findings, that list; a re-review of a design-only pull
-  request also gets the earlier findings and their fixes. If your agent can't
-  start one, ask a human.
+  request also gets the earlier findings and, for each, its fix or why it was
+  rejected. If your agent can't start one, ask a human.
 - **Checklist** (at least):
   - wrong or stale links: could a failed, partial, redirected or error-page
     download be processed and inserted as if it were real (constitution I)?
@@ -68,18 +69,20 @@ the depth to the change. The reviewer's job is to break the change, not approve 
 - **Design-only pull requests** (every changed file is under `specs/`):
   - Every finding of the first review is fixed or rejected, as for any pull
     request. After that, a fix calls for another review unless the finding it fixes
-    was only about typos, formatting, links between documents or numbering; if in
-    doubt, review again.
-  - In a re-review, every finding is fixed in that pull request unless the reviewer
-    marks it as one that may stay open: it would not let wrong or stale links be
-    inserted, let one resource's change affect another's, leak credentials, let a
-    failure go unreported, or leave the release unable to finish or to recover by
-    restoring a backup and resuming.
-  - Findings left open go in a `## Open review findings` section of the feature's
-    `spec.md`, each naming the part of the design it concerns. A later pull request
-    whose work touches that part fixes or rejects it and removes it from the list.
-    The feature's `tasks.md`, once it exists, has a task "Open review findings in
-    spec.md resolved", ticked only when the list is empty.
+    was only about typos, formatting, links between documents or numbering and the
+    fix changes only those, not what any requirement or task means; if in doubt,
+    review again.
+  - In a re-review, every finding is fixed, or rejected with the reason, in that
+    pull request, unless the reviewer marks it as one that may stay open: it would
+    not let wrong or stale links be inserted, let one resource's change affect
+    another's, leak credentials, let a failure go unreported, or leave the release
+    unable to finish or to recover by restoring a backup and resuming.
+  - Findings left open are added, in the same pull request, to a
+    `## Open review findings` section of the feature's `spec.md`, each naming the
+    part of the design it concerns; adding them does not call for another review.
+    A later pull request whose work touches that part fixes or rejects it and
+    removes it from the list. The feature's `tasks.md`, once it exists, has a task
+    "Open review findings in spec.md resolved", ticked only when the list is empty.
 - Merge with a merge commit, then delete the branch.
 
 ## Periodic review
