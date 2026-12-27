@@ -55,31 +55,27 @@ the depth to the change. The reviewer's job is to break the change, not approve 
     network or a live graph database;
   - docs (README, `identifier-resources.json` comments, the PR description)
     claiming more than the code does;
-  - deferred review findings on the tasks this pull request completes: each fixed
-    or rejected.
+  - open review findings in the spec that this pull request's work touches: each
+    fixed or rejected, and removed from the list.
 - **Record** in the PR description: who reviewed (a person, or tool and model),
-  what was checked, and for each finding the fix commit, the task it was deferred
-  to, or why it was rejected. "No findings" still lists what was checked. Review
-  again if the fixes change behaviour.
+  what was checked, and for each finding the fix commit or why it was rejected
+  (or, for a design-only pull request, that it was left open, as below). "No
+  findings" still lists what was checked. Review again if the fixes change
+  behaviour.
 - **Design-only pull requests** (every changed file is under `specs/`):
-  - The first review is handled as for any pull request. After it, another review is
-    needed only when a fix changes a decision: anything that changes what a task
-    builds, checks, downloads or inserts, or the order in which pull requests are
-    delivered. Typos, formatting, links between documents and renumbering are not
-    decisions.
-  - Before a re-review, the person responsible for the pull request (its author, or
-    whoever started the agent that wrote it) agrees a stop rule, and records it in
-    the description. By default, a finding is fixed in that pull request if it would
-    let wrong or stale links be inserted, let one resource's change affect another's,
-    leak credentials, let a failure go unreported, or leave the release unable to
-    finish or to recover by restoring a backup and resuming. The reviewer, not the
-    author, says which findings meet the rule.
-  - Other findings are deferred, not dropped. Each is recorded in `tasks.md` against
-    the task that will implement it (or in an "Open review findings" section of the
-    spec, if there is no `tasks.md` yet), with a note at the decision it would change
-    in the spec or plan. A task with deferred findings is not ticked or removed until
-    each is fixed or rejected in its pull request, and regenerating `tasks.md`
-    carries them over.
+  - The first review is handled as for any pull request. After it, a fix calls for
+    another review unless it only corrects typos, formatting, links between
+    documents or numbering; if in doubt, review again. Record which fixes were
+    treated as not needing a review, so the next reviewer can check that.
+  - In a re-review, the reviewer marks each finding that would let wrong or stale
+    links be inserted, let one resource's change affect another's, leak
+    credentials, let a failure go unreported, or leave the release unable to finish
+    or to recover by restoring a backup and resuming. Those are fixed in that pull
+    request. The author may leave the others open.
+  - Findings left open go in an "Open review findings" section of the spec, each
+    naming the part of the design it concerns. A later pull request whose work
+    touches that part fixes or rejects it and removes it from the list. The
+    feature's last task is not ticked while the list has entries.
 - Merge with a merge commit, then delete the branch.
 
 ## Periodic review
