@@ -326,7 +326,7 @@ alternative.
 `Jenkinsfile-Downloads:37` runs `--downloads` only. `Jenkinsfile-Insertion` refuses to
 start unless the last download build succeeded (`:40`), then runs
 `--insertions --resources <one>` in a separate JVM per resource, with a graph backup
-before each (`:175-189`); the first failing step stops the loop, and the job can be
+before each (`:174-188`); the first failing step stops the loop, and the job can be
 resumed from a resource.
 
 **Decision** (the user's choice): no Jenkinsfile change for failures (one for where
@@ -350,7 +350,7 @@ still apply within one run (a manual `-d -i`).
   classes stay. ZincTarget and ZincSubstances stay, from files the release team
   downloads by hand and puts in the download job's `downloads` folder (the
   `downloadDirectory` in the Jenkins `Config` credential) before each download run:
-  the job deletes that folder after archiving (`Jenkinsfile-Downloads:101-108`). A file
+  the job deletes that folder after archiving (`Jenkinsfile-Downloads:102-111`, after #52). A file
   under 3 whole days old that passes ZINC's format check
   (`ZincBasicFileRetriever.shouldDownloadFile`, which checks the first line only) is not
   fetched, and counts as fresh. Because nothing else checks such a file, the hand
@@ -362,19 +362,23 @@ still apply within one run (a manual `-d -i`).
   insertion job copied `addlinks-downloads-v<release>.tar.gz` from S3 and unpacked it
   into `/tmp/add-links-downloads`, but nothing creates that tarball: it is a holdover
   from the old insertion job. The download job uploads its `downloads` folder file by
-  file (`aws s3 cp --recursive`, `Jenkinsfile-Downloads:107`), with its listing for the
-  next release, `files_and_sizes.txt`, beside them (`:78-79`). That upload never
+  file (`aws s3 cp --recursive`, `Jenkinsfile-Downloads:109`), with its listing for the
+  next release, `files_and_sizes.txt`, beside them (`:80`, uploaded after the files from
+  #52, `:109-110`). That upload never
   deletes, so the S3 folder can also hold an earlier run's file for a resource whose
   download then failed. `Jenkinsfile-Insertion` is changed, in its own pull request
   (#52, task T023), to copy those files into a `downloads` folder in its workspace
-  (`:72-76`), which is the `downloadDirectory` its `Config` file gives the jar, as in
+  (`:68-72`), which is the `downloadDirectory` its `Config` file gives the jar, as in
   the download job; the setup stage fails if the credential says otherwise. It
   deletes the folder first and copies afresh on every run, a resumed one included,
   never reusing a folder left by a failed run. It keeps only the files the download
   job's last run listed, deleting the rest, and fails before any graph backup if the
   listing is missing or empty or a listed file is missing or has another size
-  (`:81-86`). It logs the S3 folder's contents on each run (`:67`), and its archive
-  stage deletes the folder (`addlinksFolder`, `:221-228`).
+  (`:80-85`). The listing proves less than "this run's downloads": it names what was
+  in the download job's own `downloads` folder, by size, so a file kept there from an
+  earlier failed build, after a download that failed and was only logged, is listed
+  and inserted; User Story 2 makes such a failure fail the download job. It logs the S3 folder's contents on each run (`:63`), and its archive
+  stage deletes the folder (`addlinksFolder`, `:220-227`).
 - ComplexPortal SARS (#45) fails at insertion, not download, and stops the insertion
   job already today; this feature does not change that. It is not last in the order,
   so resuming after it works.
@@ -389,12 +393,12 @@ still apply within one run (a manual `-d -i`).
   - (a) skips it, resuming from the next resource, and opens an issue: the default
     for a single resource. If it is the last resource, there is nothing to resume
     from: the job is finished by hand, archiving its `reports` and deleting its
-    `downloads` folder as the archive stage would (`Jenkinsfile-Insertion:221-228`),
+    `downloads` folder as the archive stage would (`Jenkinsfile-Insertion:220-227`),
     and deleting the last `graph.db.before.addlinks.<resource>.<release>` dump, which
     the job would have deleted. The build stays marked failed; nothing found
     downstream reads it;
   - (b) lowers its minimum in a pull request, if the resource genuinely shrank. The
-    insertion job builds the jar from the repository (`Jenkinsfile-Insertion:112`), so
+    insertion job builds the jar from the repository (`Jenkinsfile-Insertion:111`), so
     the release then takes everything else merged by then; the pull request gets the
     full CLAUDE.md review while the release waits;
   - (c) gets a good file into the download job's S3 folder, then resumes from the
