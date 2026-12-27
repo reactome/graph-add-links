@@ -54,21 +54,33 @@ the depth to the change. The reviewer's job is to break the change, not approve 
   - tests: do they fail without the change? Unit tests must not touch the
     network or a live graph database;
   - docs (README, `identifier-resources.json` comments, the PR description)
-    claiming more than the code does.
+    claiming more than the code does;
+  - deferred review findings on the tasks this pull request completes: each fixed
+    or rejected.
 - **Record** in the PR description: who reviewed (a person, or tool and model),
-  what was checked, and for each finding the fix commit or why it was rejected.
+  what was checked, and for each finding the fix commit, the task it was deferred
+  to, or why it was rejected.
   "No findings" still lists what was checked. Review again if the fixes change
   behaviour.
-- **Design-only pull requests** (a spec, plan or tasks under `specs/`, no code):
-  - "Change behaviour" means changing a decision: a requirement, a choice between
-    options, or the order of delivery. A fix to wording, references or detail does
-    not call for another review.
-  - Before any re-review, agree a stop rule with the person who owns the pull
-    request. By default, only a finding that would let wrong or stale links be
-    inserted, leak credentials, or leave the release unable to finish or recover is
-    fixed in that pull request. Other findings are recorded in `tasks.md` against the
-    tasks that will implement them, and those pull requests' own reviews check them.
-  - Record the stop rule in the pull request description with the review.
+- **Design-only pull requests** (every changed file is under `specs/`):
+  - The first review is handled as for any pull request. After it, another review is
+    needed only when a fix changes a decision: anything that changes what a task
+    builds, checks, downloads or inserts, or the order in which pull requests are
+    delivered. Typos, formatting, links between documents and renumbering are not
+    decisions.
+  - Before a re-review, the person responsible for the pull request (its author, or
+    whoever started the agent that wrote it) agrees a stop rule, and records it in
+    the description. By default, a finding is fixed in that pull request if it would
+    let wrong or stale links be inserted, let one resource's change affect another's,
+    leak credentials, let a failure go unreported, or leave the release unable to
+    finish or to recover by restoring a backup and resuming. The reviewer, not the
+    author, says which findings meet the rule.
+  - Other findings are deferred, not dropped. Each is recorded in `tasks.md` against
+    the task that will implement it (or in an "Open review findings" section of the
+    spec, if there is no `tasks.md` yet), with a note at the decision it would change
+    in the spec or plan. A task with deferred findings is not ticked or removed until
+    each is fixed or rejected in its pull request, and regenerating `tasks.md`
+    carries them over.
 - Merge with a merge commit, then delete the branch.
 
 ## Periodic review
