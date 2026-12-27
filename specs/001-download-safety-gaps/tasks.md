@@ -238,6 +238,50 @@ US2, and reverted when #38 is fixed.
 
 ---
 
+## Notes from the fifth review of #44 (apply in the named task's pull request)
+
+The fifth review (of commit 92a0fb2) found nothing that would insert wrong links or
+stop the release as designed. By the stop rule agreed for #44, its findings are not
+fixed in the design pull request; each is applied by the pull request that does the
+task named, and that pull request's own review checks it.
+
+- **T023** (medium): make it a merge gate for US2, not just an issue: if the insertion
+  job's jar reads anything other than the files this release's download job made (for
+  example a leftover `downloads/` in the insertion workspace), US2 does not merge until
+  the Jenkinsfile or `Config` is fixed. Reword research R15's "if it reads nothing" to
+  cover "reads other files". Nothing in the repository makes
+  `addlinks-downloads-v<release>.tar.gz` (`Jenkinsfile-Downloads:107` uploads file by
+  file).
+- **T023** (medium): restore in contracts/cli.md and research R15 the rule that a
+  resumed insertion must not reuse `/tmp/add-links-downloads` if the downloads changed
+  since: `Jenkinsfile-Insertion:44-46` skips unpacking whenever the folder exists.
+- **T028** (medium): it is a US1 test; label it US1 in plan.md's tree and in quickstart
+  §1 (it is under row 2, which is US2). Make the previous copy at least 3 days old, or
+  the fresh-file rule skips the download and the test passes on today's code.
+- **T016, T018** (low): add `freshFiles` to the fields T016 records. In T018, take the "before"
+  snapshot once, before the first attempt, not per attempt; a resource that shares a
+  `localName` with one downloaded earlier in the run is reported fresh, which is
+  acceptable but say so. In T014, back-date the existing file so the "rewrites" case
+  does not depend on timestamp resolution.
+- **T023** (low): in contracts/cli.md, move the "skipped because fresh" bullet
+  below the paragraph on Guide to Pharmacology and ZINC exceptions it now splits.
+- **T023** (low): "delete the bad file first, or a rerun skips it as fresh" holds for a
+  manual run or a download job that failed before archiving; a finished download job
+  deletes `downloads/`, so a rerun starts empty. Say which.
+- **T023** (low): finishing the insertion job by hand after skipping the last resource
+  leaves the build marked failed (nothing found downstream reads it) and the last
+  `graph.db.before.addlinks.<resource>.<release>` dump on disk; say both.
+- **T031** (low): the hand `curl` in quickstart §2 cannot show a 308 in the
+  middle of a chain or an `http`→`https`→`http` chain; also record each hop with
+  `curl -sIL`, or rely on the survey run itself.
+- **T046** (low): with `--max-time 60` on submit and status, their connect timeout is
+  in effect 60 seconds; one try of a batch is about 17–18 minutes, not 16. Correct R9
+  and R17.
+- **Here** (low): the "Parallel opportunities" list still has US5 in parallel with US1,
+  and the MVP section leaves out Phase 2b; US5 comes after US1 and Phase 2b before US2.
+- **T022** (low, older text): research R15 cites `ZincFileProcessorHelper.java:281-284`
+  for the CAPTCHA failure; a CAPTCHA redirect throws at line 330.
+
 ## Dependencies and execution order
 
 ### Phase dependencies
