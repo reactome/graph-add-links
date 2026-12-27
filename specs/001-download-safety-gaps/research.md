@@ -364,7 +364,7 @@ still apply within one run (a manual `-d -i`).
   from the old insertion job. The download job uploads its `downloads` folder file by
   file (`aws s3 cp --recursive`, `Jenkinsfile-Downloads:107`), with its listing for the
   next release, `files_and_sizes.txt`, beside them (`:79`). `Jenkinsfile-Insertion` is
-  changed, in its own pull request (task T023), to copy those files, without the
+  changed, in its own pull request (#52, task T023), to copy those files, without the
   listing, into a `downloads` folder in its workspace (`:52-53`), which is the
   `downloadDirectory` its `Config` file gives the jar, as in the download job. It
   deletes the folder first and copies afresh on every run, a resumed one included, so

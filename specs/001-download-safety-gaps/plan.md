@@ -257,7 +257,7 @@ repeated-name message with unknown names; survey and live-check details.
 
 The user answered the open question about the insertion job's files: nothing creates
 `addlinks-downloads-v<release>.tar.gz`; it is a holdover from the old insertion job.
-`Jenkinsfile-Insertion` is changed in its own pull request (branch
+`Jenkinsfile-Insertion` is changed in its own pull request (#52, branch
 `insertion-downloads-folder`, task T023) to copy the download job's files from S3 into
 its workspace's `downloads` folder, the `downloadDirectory` in its `Config` file,
 afresh on every run, a resumed one included, and its archive stage sets
