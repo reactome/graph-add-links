@@ -575,7 +575,9 @@ it. Check that every resource has a minimum.
   request (decided 2026-12-27): `Jenkinsfile-Insertion` copies the files the download
   job uploaded to S3, file by file, into a `downloads` folder in its workspace (the
   `downloadDirectory` in its `Config` file) afresh on every run, a resumed one
-  included, fails if there are none, and deletes the folder in its archive stage. It
+  included, keeps only the files the download job's last run listed in
+  `files_and_sizes.txt`, fails before any graph backup if a listed file is missing or
+  has another size, and deletes the folder in its archive stage. It
   replaced unpacking `addlinks-downloads-v<release>.tar.gz` into
   `/tmp/add-links-downloads`, a holdover that nothing creates.
 - **ZINC15** (decided 2026-12-26, after the third and fourth reviews of #44): the 8

@@ -260,7 +260,8 @@ The user answered the open question about the insertion job's files: nothing cre
 `Jenkinsfile-Insertion` is changed in its own pull request (#52, branch
 `insertion-downloads-folder`, task T023) to copy the download job's files from S3 into
 its workspace's `downloads` folder, the `downloadDirectory` in its `Config` file,
-afresh on every run, a resumed one included, and its archive stage sets
+afresh on every run, a resumed one included, keeping only the files the download
+job's last run listed (from #52's review), and its archive stage sets
 `addlinksFolder` to `downloads`. The recovery in R15 and contracts/cli.md is rewritten
 to match, and the fifth review's notes on T023 are applied (tasks.md).
 

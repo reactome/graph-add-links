@@ -147,7 +147,7 @@ reads it:
 5. Do not run the production Jenkins jobs as a test: a failed download build makes the
    insertion job refuse the real release, and a passing check would insert into the
    release graph. Confirm the insertion job's gate by reading
-   `checkUpstreamBuildsSucceeded` (`Jenkinsfile-Insertion:32`) only. The first time a
+   `checkUpstreamBuildsSucceeded` (`Jenkinsfile-Insertion:40`) only. The first time a
    real download job fails on a resource after US2, record that it stopped before its
    review and archive stages (spec, Assumptions, "Release pipeline").
 6. The first full release run: expected no resource inserted from a file below its
