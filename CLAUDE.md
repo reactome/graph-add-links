@@ -59,9 +59,8 @@ the depth to the change. The reviewer's job is to break the change, not approve 
     or rejected.
 - **Record** in the PR description: who reviewed (a person, or tool and model),
   what was checked, and for each finding the fix commit, the task it was deferred
-  to, or why it was rejected.
-  "No findings" still lists what was checked. Review again if the fixes change
-  behaviour.
+  to, or why it was rejected. "No findings" still lists what was checked. Review
+  again if the fixes change behaviour.
 - **Design-only pull requests** (every changed file is under `specs/`):
   - The first review is handled as for any pull request. After it, another review is
     needed only when a fix changes a decision: anything that changes what a task
