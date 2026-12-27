@@ -22,8 +22,8 @@ one required key:
 - **Type**: integer, 1 or more. Missing, non-integer, or below 1 fails the resource with
   a configuration error at run time, and fails the unit test that checks every resource.
 - **Setting it**: about half the pair count measured with
-  `org.reactome.tools.IdentifierPairCounter` on the current files, rounded down to two
-  significant figures.
+  `org.reactome.tools.IdentifierPairCounter` on a download run of a build that includes
+  User Story 5 (quickstart §2), rounded down to two significant figures.
 - **Changing it**: only in a pull request that says why (for example, the resource
   genuinely shrank) and gives the new measured count. The run never lowers it by itself
   and never compares with the previous release.
@@ -34,7 +34,7 @@ one required key:
 Each entry in a resource's `"downloads"` array may carry `"htmlExpected": true`
 (default `false`). With `false`, the shared download refuses an answer whose
 `Content-Type` contains `html` (spec FR-025). Set it to `true` only for a download whose
-real file is served as HTML, found by the content-type survey in quickstart §2, and say
+real file is served as HTML, found by the survey in quickstart §2, and say
 so in the pull request. Entries in different resources that share a `localName` (the
 same file) must have the same URL and the same `htmlExpected`; a configuration test
 checks this.

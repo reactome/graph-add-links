@@ -70,8 +70,8 @@ From the third adversarial review of #44.
 
 - Q: Nothing unblocks the release once the ZINC15 downloads start failing it. How is
   it unblocked? → A: The release team downloads the ZINC15 files by hand until #38 is
-  resolved; the resources stay in `identifier-resources.json`. How, and what that leaves
-  failing, is under Assumptions, "Release pipeline".
+  resolved; the resources stay in `identifier-resources.json`. (Changed after the fourth
+  review, below.)
 - Q: One failed UniProt batch fails the whole attempt, and every retry redoes all the
   batches. Retry a batch first? → A: Yes: a failed batch is tried up to 3 more times,
   after 10, 30 and 90 seconds, before the download fails (FR-030).
@@ -82,6 +82,19 @@ From the third adversarial review of #44.
   pair check? → A: Document the three options (skip it by resuming from the next
   resource; lower its minimum in a reviewed pull request; run the downloads again),
   with skipping as the default for a single resource, plus a follow-up issue.
+
+From the fourth adversarial review of #44.
+
+- Q: The insertion job goes through resources in sorted order, and the last,
+  ZincWorldDrugs, is one of the 6 ZINC15 resources that fail at insertion while ZINC15
+  is behind its CAPTCHA, so there is nothing to resume from and the job can never end.
+  What happens to them? → A: The 6 that check ZINC15 listings are removed from
+  `identifier-resources.json` until #38 is fixed. ZincTarget and ZincSubstances stay,
+  from files downloaded by hand (Assumptions, "Release pipeline").
+- Q: Where does the download job save its files? → A: `downloadDirectory` in the
+  Jenkins `Config` credential is `downloads`. What creates
+  `addlinks-downloads-v<release>.tar.gz`, which the insertion job unpacks, is not
+  known; it is found out before User Story 2 merges.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -325,9 +338,14 @@ it. Check that every resource has a minimum.
   (FR-029).
 - A UniProt batch that fails is tried again up to 3 times inside the download before
   the attempt fails (FR-030).
-- The 8 ZINC15 resources (#38) fail every download, so from User Story 2 on the
-  release team downloads their files by hand before each download run; 6 of them still
-  fail at insertion and are skipped (Clarifications, 2026-12-26).
+- The ZINC15 resources (#38) fail every download. Until #38 is fixed, the 6 that also
+  check ZINC15 listings at insertion are removed, and the release team downloads the
+  files of the other 2 by hand before each download run (Assumptions, "Release
+  pipeline").
+- A file put in place by hand, under 3 whole days old, is not downloaded and counts as
+  fresh; the run summary lists every download skipped as fresh, so this is visible.
+- If the resource the insertion job refuses is the last in its order, there is nothing
+  to resume from; the job is finished by hand (contracts/cli.md, recovery).
 - A file whose pairs pass the minimum but whose source identifiers match nothing in
   the graph (a column moved, say) inserts zero links without failing. This is a known
   limit, left to spec 002 (#50).
@@ -389,7 +407,8 @@ it. Check that every resource has a minimum.
 **Failed refreshes (User Story 2)**
 
 - **FR-006**: After all retries, the run MUST log one summary naming each resource that
-  could not be downloaded and the reason for its last failure.
+  could not be downloaded and the reason for its last failure, and listing each
+  resource whose download was skipped because its file was fresh.
 - **FR-007**: The run MUST exit with a non-zero status when any resource could not be
   downloaded or inserted.
 - **FR-008**: When downloads and insertions run together, a resource whose download
@@ -456,17 +475,18 @@ it. Check that every resource has a minimum.
 - **FR-026**: Every download MUST give up when it cannot connect within a stated
   timeout or receives nothing for longer than a stated read timeout, including the
   UniProt mapping requests, the FlyBase file listing and the Pharos requests, and count
-  as a failed attempt. The UniProt requests also have an overall time limit; the
-  others do not, so a server that keeps sending a little at a time is not cut off.
+  as a failed attempt. Each UniProt request also has an overall time limit, and the
+  wait for a UniProt job is measured by the clock; the other downloads have no overall
+  limit, so a server that keeps sending a little at a time is not cut off.
 - **FR-027**: The run MUST refuse a `-r` list that names a resource more than once.
 - **FR-028**: An insertion MUST count as succeeded only after every write it sent to the
   graph database has completed without error; a failed write fails that resource.
 - **FR-030**: The UniProt mapping MUST fail a batch whose results answer does not parse
   as UniProt's results (an error message, an HTML page or an empty body), and with it
   the whole download; accessions listed as not mapped (`failedIds`) MUST be logged with
-  their count and are not a failure. A failed batch (any of the failures above, or a
-  curl failure or failed job) MUST be tried again up to 3 times, after 10, 30 and 90
-  seconds, before the download fails.
+  their count and are not a failure. A failed batch (any of the failures above, a
+  curl failure, a failed job, or a job not finished within 5 minutes) MUST be tried
+  again up to 3 times, after 10, 30 and 90 seconds, before the download fails.
 
 **All stories**
 
@@ -507,7 +527,7 @@ it. Check that every resource has a minimum.
   insertion; and every resource in the resource list has a valid minimum.
 - **SC-009**: On the next release run, no resource is inserted from a file that maps no
   pairs or fewer than its minimum. (A file whose pairs match nothing in the graph can
-  still insert zero links: a known limit, Edge Cases; T065 compares link counts after
+  still insert zero links: a known limit, Edge Cases; T069 compares link counts after
   the release to catch it.)
 
 ## Assumptions
@@ -542,19 +562,33 @@ it. Check that every resource has a minimum.
   are fixed and run again. In the insertion job, a refused or failed resource fails its
   step and stops the job; the release team restores its backup and then resumes from
   it, or skips it (contracts/cli.md, recovery). FR-008, FR-023 and FR-024 apply within
-  a single run, such as a manual `-d -i` run. The Jenkinsfiles are not changed. The 8
-  ZINC15 resources (#38) fail every download, so from User Story 2 on they would stop
-  the release at the download job. Until #38 is resolved (decided 2026-12-26), the release team downloads the two
-  ZINC15 files by hand (`zinc_uniprot_ortholog.txt` for ZincTarget,
-  `zinc_uniprot_ortholog.csv` for the other 7) and puts them in the download job's
-  download directory before each download run (the job deletes that directory after
-  archiving). A file under 3 whole days old that passes ZINC's format check is not
-  fetched, so the download job gets through. At insertion, 6 of the 8
-  (ZincFDAApproved, ZincWorldDrugs, ZincMetabolites, ZincBiogenic, ZincInvestigational,
-  ZincPredictionsPurchasable) still check each ZINC15 listing over the network and fail
-  while ZINC15 is behind its CAPTCHA, as they do today; the release team skips them
-  (contracts/cli.md, recovery). The ComplexPortal SARS resources (#45) fail at
-  insertion and stop the insertion job, as they already do today.
+  a single run, such as a manual `-d -i` run. The Jenkinsfiles are not changed.
+- **ZINC15** (decided 2026-12-26, after the third and fourth reviews of #44): the 8
+  ZINC15 resources (#38) fail every download behind its CAPTCHA, so from User Story 2
+  on they would stop the release. Until #38 is fixed:
+  - the 6 that also check each ZINC15 listing at insertion (ZincBiogenic,
+    ZincFDAApproved, ZincInvestigational, ZincMetabolites, ZincPredictionsPurchasable,
+    ZincWorldDrugs) are removed from `identifier-resources.json` in a small pull
+    request that merges before User Story 2; their classes stay, so restoring them is
+    reverting that change;
+  - ZincTarget and ZincSubstances stay. The release team downloads their files
+    (`zinc_uniprot_ortholog.txt`, `zinc_uniprot_ortholog.csv`) by hand and puts them in
+    the download job's `downloads` folder (the `downloadDirectory` in the Jenkins
+    `Config` credential, relative to the job's workspace) before each download run; the
+    job deletes that folder after archiving. A file under 3 whole days old that passes
+    ZINC's format check is not fetched;
+  - the only check on such a file is its first line, so: the hand download is tried
+    once for real before User Story 2 merges; each release records the files' source
+    URL, date, size and SHA-256 in its notes; the run summary lists downloads skipped as
+    fresh (FR-006); and the two resources' minimums are set from the first files
+    downloaded by hand (User Story 6).
+- **Not known** (2026-12-26): what creates `addlinks-downloads-v<release>.tar.gz`, which
+  the insertion job unpacks into `/tmp/add-links-downloads`, and how the insertion jar,
+  whose `downloadDirectory` is also `downloads`, then finds the files. It is found out
+  before User Story 2 merges (tasks), and the recovery that runs the downloads again
+  waits on it. The ComplexPortal SARS resources (#45) fail at insertion and stop the
+  insertion job, as they already do today; resuming after them works, as they are not
+  last.
 - **Retries**: the existing retry count and the freshness rule (a file under 3 whole
   days old is not downloaded again) are kept; a wait is added before each retry
   (FR-029).

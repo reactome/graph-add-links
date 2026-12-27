@@ -51,3 +51,9 @@
   reworded (read timeouts, UniProt batch retries, what the pair check can promise), and
   the ZINC15 procedure, the graph-match limit and the recovery after a refusal added;
   the decisions are the user's, recorded under Clarifications. Re-checked: 16/16.
+- 2026-12-26: after the fourth adversarial review of #44: FR-006 (fresh downloads in the
+  summary), FR-026 and FR-030 (UniProt limits by the clock) amended; the ZINC15
+  decision changed to removing the 6 resources that check listings; the unknown
+  origin of the insertion job's tarball recorded as an assumption to settle before
+  User Story 2 merges. The decisions are the user's, under Clarifications.
+  Re-checked: 16/16.

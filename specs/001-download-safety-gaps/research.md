@@ -185,9 +185,17 @@ batch fails the whole download, so the previous file stays.
 **Batch retries** (decided 2026-12-26): a resource maps every accession, 100 per
 batch, and a retry of the resource redoes every batch, so one bad batch would cost a
 whole download. A failed batch (curl failure, job `ERROR`/`FAILED`/`ABORTED`, a
-results answer that does not parse, or the 5-minute limit) is therefore submitted
-again up to 3 times, after 10, 30 and 90 seconds, before the attempt fails. The
-waits are a list the retriever takes, so tests pass zeros.
+results answer that does not parse, or a job not finished within 5 minutes) is
+therefore submitted again up to 3 times, after 10, 30 and 90 seconds, before the
+attempt fails. The waits are a list the retriever takes, so tests pass zeros.
+
+**Time limits**: today the 5-minute job limit counts only the time spent sleeping
+between status polls (`UniProtMapperRetriever.java:98-118`), so slow polls stretch it.
+It is measured by the clock instead. The submit and status requests get
+`--max-time 60`, the results request `--max-time 600`. One try of a batch is then at
+most about 16 minutes, and a batch that fails all 4 tries costs about an hour of an
+attempt; a UniProt that is slow everywhere still makes the run slow, which the summary
+and the logs show.
 
 A results request that answers 200 with an error message, an HTML page or an empty
 body passes curl's `--fail` and matches no pairs today, so that batch silently adds
@@ -236,18 +244,19 @@ be added without it.
 Values are set at about half of each resource's current pair count, rounded down to two
 significant figures (12,345 pairs → 6,100). To measure the counts, a small command,
 `org.reactome.tools.IdentifierPairCounter`, runs each resource's processor on the files
-already downloaded and prints the pair counts without inserting. The download job
-deletes its files after archiving them, so the counter is run once on the release
-server on the previous release's archived downloads (the tarball
-`Jenkinsfile-Insertion` unpacks), against that release's graph database (COSMIC and
-the UniProt-derived processors read it), and its output is pasted in the pull request
-that sets the values.
+already downloaded and prints the pair counts without inserting. The old code can
+write UniProt-derived files short without an error (#30, #31), so the counts are not
+taken from an old archive: the counter is run once on the release server, after a
+download run of a build that includes User Story 5, into a scratch directory, with
+read-only access to the graph database the release is building (COSMIC and the
+UniProt-derived processors read it). Each count is also compared with the resource's
+link count in the previous release, and a large gap is looked into before setting the
+value. The output is pasted in the pull request that sets the values.
 
 Two limits:
-- **ZINC**: processing a ZINC file queries ZINC15 listings over the network
-  (`ZincFileProcessorHelper`), and ZINC15 is behind a CAPTCHA (#38). The counter
-  reports a ZINC resource it cannot process as failed; such a resource keeps the
-  minimum 1, with the reason recorded in the pull request, until ZINC15 is reachable.
+- **ZINC**: the 6 ZINC15 resources that query listings while processing are removed
+  until #38 is fixed (R15). ZincTarget and ZincSubstances are measured on the first
+  files downloaded by hand.
 - **Several files**: the minimum is on a resource's total, so for EnsEMBLGene,
   EnsEMBLPeptide, EnsEMBLTranscript and OtherIdentifiers (a file per species), and for
   OMIM, CTDGene and PharmacoDB (two files each), one file or species mapping nothing can
@@ -328,35 +337,57 @@ In the insertion job, a refused or failed resource fails its step and stops the 
 recovery is below. FR-008, FR-023 and FR-024
 still apply within one run (a manual `-d -i`).
 
-**Consequences** (decided by the user after the second and third reviews of #44):
+**Consequences** (decided by the user after the second, third and fourth reviews of #44):
 
-- The 8 ZINC15 resources (#38) fail every download, so from User Story 2 on they
-  would stop the release at the download job. Until #38 is resolved, the release team
-  downloads the two ZINC15 files by hand (`zinc_uniprot_ortholog.txt` for ZincTarget,
-  `zinc_uniprot_ortholog.csv` for the other 7) and puts them in the download job's
-  download directory before each download run; the job deletes that directory after
-  archiving (`Jenkinsfile-Downloads:105-108`), so this is done every release. A file
+- **ZINC15** (#38): the 8 ZINC15 resources fail every download, so from User Story 2
+  on they would stop the release. The 6 that also check each ZINC15 listing while
+  processing (`ZincFileProcessorHelper`, which fails behind the CAPTCHA,
+  `ZincFileProcessorHelper.java:281-284`) would also fail at insertion every release,
+  and one of them, ZincWorldDrugs, is last in the insertion job's sorted order
+  (`Main.java:125-129`), so the job could never finish. They are removed from
+  `identifier-resources.json` in a pull request that merges before User Story 2; their
+  classes stay. ZincTarget and ZincSubstances stay, from files the release team
+  downloads by hand and puts in the download job's `downloads` folder (the
+  `downloadDirectory` in the Jenkins `Config` credential) before each download run:
+  the job deletes that folder after archiving (`Jenkinsfile-Downloads:101-108`). A file
   under 3 whole days old that passes ZINC's format check
-  (`ZincBasicFileRetriever.shouldDownloadFile`) is not fetched. At insertion, 6 of the 8
-  (those using `ZincFileProcessorHelper`) still check each ZINC15 listing over the
-  network and fail behind the CAPTCHA (`ZincFileProcessorHelper.java:281-284`), as they
-  do today; they are skipped (below). The procedure goes in the README (T020).
+  (`ZincBasicFileRetriever.shouldDownloadFile`, which checks the first line only) is not
+  fetched, and counts as fresh. Because nothing else checks such a file, the hand
+  download is tried live once before User Story 2 merges (#38 says ZINC15 sends even
+  the bulk file to the CAPTCHA), each release records the files' source URL, date,
+  size and SHA-256, the summary lists downloads skipped as fresh (FR-006), and the two
+  minimums are set from the first files. The procedure goes in the README (T022).
+- **Not known**: what creates `addlinks-downloads-v<release>.tar.gz`, which the
+  insertion job copies from S3 and unpacks into `/tmp/add-links-downloads`
+  (`Jenkinsfile-Insertion:49-56`). The download job uploads the `downloads` folder file
+  by file (`aws s3 cp --recursive`, `Jenkinsfile-Downloads:107`) and makes no tarball,
+  and the insertion jar's `downloadDirectory` is also `downloads`, relative to its own
+  workspace. How the insertion jar finds the files is found out before User Story 2
+  merges (task T023); if it reads nothing, that is an issue of its own.
 - ComplexPortal SARS (#45) fails at insertion, not download, and stops the insertion
-  job already today; this feature does not change that.
+  job already today; this feature does not change that. It is not last in the order,
+  so resuming after it works.
 - **Recovery in Jenkins**: a resumed insertion reuses `/tmp/add-links-downloads`
-  (`Jenkinsfile-Insertion:44-45`). If the downloads were run again since (new files),
-  delete that folder before resuming, so the new archive is unpacked; then restore the
-  failed resource's backup and resume from it.
+  (`Jenkinsfile-Insertion:44-45`). Restore the failed resource's backup and resume
+  from it.
 - **Recovery from a manual `-d -i` run**: there is no per-resource backup, so take a
   backup of the whole graph first and restore it whole after a failed insertion.
-- **A resource refused by the pair check, or that fails at insertion every time** (a
-  ZINC15 one, ComplexPortal SARS): restoring and resuming from it fails again. After
-  restoring its backup the release team either (a) skips it, resuming from the next
-  resource, and opens an issue: the default for a single resource; (b) lowers its
-  minimum in a reviewed pull request, if the resource genuinely shrank (the insertion
-  job builds the jar from the repository, `Jenkinsfile-Insertion:82`); or (c) runs the
-  downloads again, if the file was bad, then deletes `/tmp/add-links-downloads` and
-  resumes.
+- **A resource refused by the pair check, or that fails at insertion every time**
+  (ComplexPortal SARS): restoring and resuming from it fails again. After restoring its
+  backup the release team either:
+  - (a) skips it, resuming from the next resource, and opens an issue: the default
+    for a single resource. If it is the last resource, there is nothing to resume
+    from: the job is finished by hand, archiving its `reports` and deleting
+    `/tmp/add-links-downloads` as the archive stage would
+    (`Jenkinsfile-Insertion:191-199`), or the next release's setup fails on the
+    leftover folder;
+  - (b) lowers its minimum in a pull request, if the resource genuinely shrank. The
+    insertion job builds the jar from the repository (`Jenkinsfile-Insertion:82`), so
+    the release then takes everything else merged by then; the pull request gets the
+    full CLAUDE.md review while the release waits;
+  - (c) gets a good file into the insertion job's files. This waits on the unknown
+    above; when it is known, the bad file must be deleted first, or a rerun of the
+    downloads skips it as fresh.
 
 **Alternatives**: a failed-resources list archived by the download job, which `-i`
 would refuse, with the download job marked unstable; or a separate spec for the
@@ -397,7 +428,9 @@ download step, and so the summary and the exit status, forever. Issue #31 asks f
 
 **Decision**: two minutes to connect and two minutes between reads, as
 `BasicFileRetriever` already uses, for FlyBase and Pharos; for each UniProt curl call
-`--connect-timeout 120 --max-time 600`. A timeout is a failed attempt like any other.
+`--connect-timeout 120`, with `--max-time 60` on the submit and status requests and
+`--max-time 600` on the results request (R9). A timeout is a failed attempt like any
+other.
 The FlyBase and Pharos timeouts are fields the tests can set to a second, so the
 "never answers" tests run quickly; there are tests for FlyBase, PharosTargets and
 PharosLigands.

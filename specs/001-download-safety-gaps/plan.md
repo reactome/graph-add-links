@@ -12,13 +12,14 @@ The approach, from [research.md](./research.md):
 - **A run report** (User Story 2) replaces `Main`'s unsafe retry set. It keeps one
   outcome per resource, skips inserting a resource whose download failed, keeps going
   after one resource fails, waits 1, 5 and 15 minutes before retrying a failed resource
-  (R19), logs a summary, and exits 1 on any failure (3 on an unexpected error). Insertion writes are consumed and checked, so a failed write fails
-  its own resource (R16). Every other story reports its failures through it, so it
+  (R19), logs a summary that also lists downloads skipped as fresh, and exits 1 on any
+  failure (2 on a usage error, 3 on an unexpected error). Insertion writes are consumed
+  and checked, so a failed write fails its own resource (R16). Every other story reports its failures through it, so it
   comes first. In production a failed download fails the Jenkins download job, which
   stops the release until it is fixed (R15, the user's choice; no Jenkinsfile change).
-  The 8 ZINC15 resources (#38) fail every download, so until #38 is resolved the
-  release team downloads their files by hand before each download run (R15, the user's
-  choice); 6 of them still fail at insertion and are skipped.
+  The ZINC15 resources (#38) fail every download, so until #38 is fixed the 6 that
+  also check listings at insertion are removed, in a pull request before US2, and the
+  release team downloads the files of the other 2 by hand (R15, the user's choice).
 - **The shared download** (User Story 1) refuses any status but 200, including a
   redirect the JDK did not follow, and any HTML answer unless the resource expects
   HTML, which also catches a login page behind a followed redirect (R1, the user's
@@ -63,7 +64,7 @@ that keeps failing takes about 21 minutes longer, for the waits between attempts
 inserted; messages carry no credentials or signed URLs; the retry count (4 attempts) and
 the freshness rule (a file under 3 whole days old is kept) stay as they are.
 
-**Scale/Scope**: 53 resources in `identifier-resources.json`, downloaded in parallel;
+**Scale/Scope**: 53 resources in `identifier-resources.json` (47 once the 6 ZINC15 resources that check listings are removed, R15), downloaded in parallel;
 the change touches `Main`, the retriever base classes, the two UniProt retrievers, the
 COSMIC processor and the resource JSON.
 
@@ -106,7 +107,7 @@ specs/001-download-safety-gaps/
 Paths under `src/main/java/org/reactome/` unless shown otherwise; **new** marks new files.
 
 ```text
-Main.java                                  # parse args, call RunCommand, System.exit(status); exitStatusFor (exit 3, R18)
+Main.java                                  # exitStatusFor(args, run): parse args (exit 2 on a bad option), call RunCommand, exit 3 on an unexpected error (R18)
 run/RunCommand.java                        # new: -r check, downloads with waits between attempts, insertions, summary, status
 run/ResourceFactory.java                   # new: finds a resource's retriever, processor and creator by name
 run/RunReport.java                         # new: per-resource outcomes (thread-safe), summary, exit status
@@ -127,8 +128,10 @@ utils/zinc/ZincBasicFileRetriever.java     # keeps its own describeRedirect (hos
 utils/ResourceJSONParser.java              # getMinimumIdentifierPairs(resourceName); htmlExpected per download
 DownloadInfo.java                          # Downloadable.isHtmlExpected() (US1)
 tools/IdentifierPairCounter.java           # new: print pair counts per resource, no insertion (US6)
-src/main/resources/identifier-resources.json   # minimumIdentifierPairs per resource (US6)
-README.md                                  # exit status, -r checking, minimums
+src/main/resources/identifier-resources.json   # without the 6 listing-checking ZINC15 resources (before US2); minimumIdentifierPairs per resource (US6)
+resource/pharmacodb/PharmacoDBFileRetriever.java   # package-private constructor taking the downloadables, for its test (US2)
+resource/flybase/FlyBaseFileRetriever.java   # package-private constructor taking the Downloadable, for its tests (US1, used by US5)
+README.md                                  # exit status, -r checking, minimums, the ZINC15 hand download, the resource list
 
 src/test/java/org/reactome/
 ├── MainTest.java                                      # new: exit status 3, and 2 for a bad option (R18)
@@ -140,6 +143,8 @@ src/test/java/org/reactome/
 ├── retrievers/BasicFileRetrieverResponseTest.java     # new: statuses, redirect, HTML; TruncatedChunkedResponseTest.java: cut-short chunked body
 ├── retrievers/SingleRetrieverWriteTest.java           # new: stale .part clean-up, permissions
 ├── resource/flybase/, pharostargets/, pharosligands/ # timeout tests; FlyBase listing status
+├── resource/pharmacodb/PharmacoDBFileRetrieverTest.java   # new: a real two-file retriever against a local server
+├── utils/zinc/ZincRetrieverConfigurationTest.java     # changed: 2 ZINC15 resources, not 8
 ├── retrievers/UniProtMapperRetrieverTest.java, SelfReferringUniProtRetrieverTest.java   # new
 ├── utils/SafeMessagesTest.java                        # new
 └── resource/cosmic/COSMICFileProcessorTest.java       # extended
@@ -156,22 +161,27 @@ with fakes.
 Each pull request ticks its tasks in `tasks.md` with its number, passes `mvn test`, and
 gets the adversarial review in CLAUDE.md.
 
+0. **Remove the 6 ZINC15 resources that check listings** (#38). Before US2, so the
+   first release with US2 does not stop on them; small, and reverted when #38 is fixed.
 1. **US2, run report and exit status.** Adds `run/` (without the pair check), fixes the
    parallel-set race, waits between attempts, skips inserting a resource whose download
    failed, and keeps going after a failed insertion. Adds `SafeMessages` (R12), which the
    summary needs. Others build on it. It documents in the README how the release team
-   puts the ZINC15 files (#38) in place by hand, and its description tells them (R15).
+   puts the two remaining ZINC15 files in place by hand, after trying it once for real,
+   and finds out how the insertion job gets its files (R15).
 2. **US1, shared download response check.** After 1, which brings `SafeMessages`. Needs
    the survey (quickstart §2, a download run of this build) before merging, so no
    resource served as HTML, or behind a redirect the JDK does not follow, starts
    stopping releases.
 3. **US3, `-r` names.** Small, after 1 (it uses `RunCommand`).
-4. **US5, whole-file writes, UniProt curl checks and timeouts.** Needs the live UniProt
-   check (quickstart §4, step 4) before merging.
+4. **US5, whole-file writes, UniProt curl checks and timeouts.** After US1, whose
+   FlyBase test constructor its timeout tests use (both change
+   `FlyBaseFileRetriever.java`). Needs the live UniProt check (quickstart §4, step 4)
+   before merging.
 5. **US6a, central pair check (minimum 1 for all) and `IdentifierPairCounter`.** After 1.
-6. **US6b, measured minimums.** After running the counter on the previous release's
-   archived downloads and graph (quickstart §2), and before the next release run: until
-   then every minimum is 1 (spec, Edge Cases).
+6. **US6b, measured minimums.** After running the counter on a download run of a build
+   with US5 (quickstart §2), and before the next release run: until then every minimum
+   is 1 (spec, Edge Cases).
 7. **US4, COSMIC primary name.** Any time; needs the graph-database checks in
    quickstart §3 for its description.
 
@@ -226,6 +236,20 @@ a message for a repeated `-r` name; FR-026 says what a read timeout bounds; the 
 files are 15, already checked by an existing test (task dropped); the FlyBase test
 seam; outcomes keyed by resource and stage (R4); stale line numbers.
 
+## Changes made after the fourth review of #44
+
+A fresh review of the spec at `e1d9c04` (findings in #44's description). The user's
+decisions: remove the 6 ZINC15 resources that check listings until #38 is fixed,
+because the last of them in the insertion order could never be skipped; and
+`downloadDirectory` is `downloads`, while what makes the insertion job's tarball is
+not known (R15, a task before US2). Also: safeguards for files put in place by hand
+(a live trial, recorded checksums, fresh downloads listed in the summary, measured
+minimums); minimums measured on a build with US5; UniProt waits measured by the clock
+with shorter request limits; US5 after US1; tests that pass on today's code marked as
+guards or given cases that fail today; recovery when the refused resource is last, and
+what lowering a minimum mid-release takes; `exitStatusFor` takes the arguments; the
+repeated-name message with unknown names; survey and live-check details.
+
 ## Open issues this feature covers
 
 | Issue | Covered by | Closed by this feature? |
@@ -234,10 +258,11 @@ seam; outcomes keyed by resource and stage (R4); stale line numbers.
 | #29 download failures only logged | US2 | Yes |
 | #30 partial UniProt files | US5 | Yes |
 | #31 UniProt errors and timeouts | US5: curl and job status, results parsed, `failedIds` logged (R9); timeouts for UniProt, FlyBase and Pharos (R17). Replacing curl with an HTTP client is not done (R9). | Yes, noting curl stays |
-| #32 error pages saved as files | US1: status, HTML refused, and `Accept: */*` instead of the header preferring HTML (T025). HGNC over `http://` is out of scope. | No: stays open for HGNC over `http://` |
+| #32 error pages saved as files | US1: status, HTML refused, and `Accept: */*` instead of the header preferring HTML (T029). HGNC over `http://` is out of scope. | No: stays open for HGNC over `http://` |
 | #33 Pharos paging truncation | Not covered | No |
 | #34 retry loop: lost failures, attempt count, no backoff, typos retried | US2 (R4 race, FR-010 count, FR-029 waits), US3 (typos refused) | Yes |
 | #35 COSMIC signed URL in messages | Already fixed by #20; SafeMessages guards the summary | Yes, citing #20 |
+| #38 ZINC15 behind a CAPTCHA | Not fixed here: the 6 resources that check listings are removed until it is, and the other 2 use files downloaded by hand (R15) | No: stays open; T008 and T070 comment |
 | #42 one failed insertion stops the rest | FR-024, within one run only | No: the Jenkins insertion job still stops at a failed resource (R15); stays open, with a comment on what was done |
 
 ## Complexity Tracking

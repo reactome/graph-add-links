@@ -22,7 +22,10 @@ failed download stops the release (spec, Assumptions, "Release pipeline").
 - Exact, case-sensitive match against the names `-l` lists. Names are not trimmed.
 - A name given more than once is refused, with exit 2 (inserting a resource twice
   would duplicate its links), and standard error gets
-  `Repeated resource name(s): HGNC`.
+  `Repeated resource name(s): HGNC`. With both kinds, the "Unknown" line comes first,
+  then the "Repeated" line, then the supported names.
+- An option the command line does not accept (`--nope`) exits 2, with the usage text
+  on standard error.
 - `-l` keeps printing the line `Supported Resource Names: ` (today with a trailing
   space, which is kept) followed by one name per line: `Jenkinsfile-Insertion` finds the
   header text without the space and parses the names after it.
@@ -50,6 +53,9 @@ list after it is exactly what `-l` prints.)
   and the target's host only), with an HTML page unless the resource's download entry
   has `"htmlExpected": true`, with no answer within its timeout, or with a body cut
   short (announced length or chunked). See [research.md R1, R2, R17](../research.md).
+- A download skipped because its file is fresh (under 3 whole days old) counts as
+  succeeded and is listed in the summary as fresh, so a file put in place by hand is
+  visible.
   Exceptions (research R3): Guide to Pharmacology deletes its old file first, so a
   failure leaves no file; ZINC deletes an old file it finds invalid.
 - A UniProt-mapped download fails when a batch still fails after 3 more tries (10, 30
@@ -81,17 +87,22 @@ Refusing COSMIC: cosmic_genes.tsv maps 812 identifier pairs (minimum 9300)
 - A failed insertion may leave part of that resource's data in the graph; inserting
   again without restoring duplicates links. Recovery (research R15):
   - In Jenkins: restore the backup `Jenkinsfile-Insertion` took before that resource,
-    then resume from it. A resumed job reuses `/tmp/add-links-downloads`; if the
-    downloads were run again since, delete that folder first so the new files are used.
+    then resume from it. A resumed job reuses `/tmp/add-links-downloads`.
   - After a manual `-d -i` run: there is no per-resource backup, so back up the whole
     graph before the run and restore it whole after a failed insertion.
   - A resource refused by the pair check, or one that fails at insertion every time
-    (the 6 ZINC15 resources that check listings, ComplexPortal SARS), fails again if
-    resumed from. After restoring its backup, either: skip it by resuming from the
-    next resource and open an issue (the default for a single resource); lower its
-    minimum in a reviewed pull request, if it genuinely shrank; or, if its file was
-    bad, run the downloads again, delete `/tmp/add-links-downloads`, and resume from
-    it (research R15).
+    (ComplexPortal SARS, #45), fails again if resumed from. After restoring its
+    backup, either:
+    - skip it by resuming from the next resource, and open an issue (the default for
+      a single resource). If it is the last resource, finish the job by hand: archive
+      its `reports` and delete `/tmp/add-links-downloads`, as the archive stage would,
+      or the next release's setup fails on the leftover folder;
+    - lower its minimum in a pull request, if it genuinely shrank. The insertion job
+      builds from the repository, so the release takes everything else merged by
+      then, and the pull request gets the full review first;
+    - get a good file into the insertion job's files: how waits on finding out what
+      makes the downloads tarball (research R15). Delete the bad file first, or a
+      rerun of the downloads skips it as fresh.
 - `-i` alone inserts whatever files are on disk, as today: that is the deliberate way to
   insert an existing file.
 
@@ -102,12 +113,15 @@ Refusing COSMIC: cosmic_genes.tsv maps 812 identifier pairs (minimum 9300)
 Logged once at the end of every run that downloads or inserts:
 
 ```text
-Run finished: 51 of 53 resources succeeded.
+Run finished: 45 of 47 resources succeeded.
 Failed:
   FlyBase  download  4 attempts  HTTP 302 redirect to ftp.example.org
   HGNC     insert    refused: hgnc_complete_set.txt maps 0 identifier pairs (minimum 21000)
 Not inserted (download failed in this run):
   FlyBase
+Not downloaded, file fresh:
+  ZincSubstances  zinc_uniprot_ortholog.csv
+  ZincTarget      zinc_uniprot_ortholog.txt
 ```
 
 Reasons never contain query strings, user info, API keys or passwords.

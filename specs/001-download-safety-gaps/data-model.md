@@ -46,10 +46,11 @@ What the run report holds for each resource asked for, by stage.
 | status | `SUCCEEDED`, `FAILED`, or `NOT_RUN` | `NOT_RUN` for an insertion skipped because the download failed (FR-008). |
 | attempts | integer | Downloads only: 1 to 4 (R5). |
 | reason | string | For `FAILED` and `NOT_RUN`: the last failure, passed through `SafeMessages.describe` (no query strings, user info or credentials, FR-017). |
+| freshFiles | list of local file names | Downloads only: the resource's files that existed before the download and whose modification time it did not change, i.e. were skipped as fresh (FR-006). Found by `RunCommand` comparing modification times, so no retriever changes. |
 
-A download skipped because its file is fresh (not more than 2 whole days old, the code's
-`fileAge.toDays() > 2` rule) counts as `SUCCEEDED`; the retriever logs that it skipped
-it. An insertion is `SUCCEEDED` only once every write it sent has completed without
+A download skipped because its file is fresh (under 3 whole days old, the code's
+`fileAge.toDays() > 2` rule) counts as `SUCCEEDED`, and its file is listed in
+`freshFiles`, which the summary shows. An insertion is `SUCCEEDED` only once every write it sent has completed without
 error (FR-028).
 
 ### Transitions
