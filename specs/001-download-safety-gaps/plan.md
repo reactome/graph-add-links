@@ -16,7 +16,10 @@ The approach, from [research.md](./research.md):
   failure (2 on a usage error, 3 on an unexpected error). Insertion writes are consumed
   and checked, so a failed write fails its own resource (R16). Every other story reports its failures through it, so it
   comes first. In production a failed download fails the Jenkins download job, which
-  stops the release until it is fixed (R15, the user's choice; no Jenkinsfile change).
+  stops the release until it is fixed (R15, the user's choice; no Jenkinsfile change
+  for this). The insertion job is changed, in its own pull request, to copy the
+  download job's files from S3 into its `downloads` folder, replacing a tarball that
+  nothing creates (R15, T023).
   The ZINC15 resources (#38) fail every download, so until #38 is fixed the 6 that
   also check listings at insertion are removed, in a pull request before US2, and the
   release team downloads the files of the other 2 by hand (R15, the user's choice).
@@ -168,7 +171,7 @@ gets the adversarial review in CLAUDE.md.
    failed, and keeps going after a failed insertion. Adds `SafeMessages` (R12), which the
    summary needs. Others build on it. It documents in the README how the release team
    puts the two remaining ZINC15 files in place by hand, after trying it once for real,
-   and finds out how the insertion job gets its files (R15).
+   and merges after the insertion job's `downloads` change (T023, R15).
 2. **US1, shared download response check.** After 1, which brings `SafeMessages`. Needs
    the survey (quickstart §2, a download run of this build) before merging, so no
    resource served as HTML, or behind a redirect the JDK does not follow, starts
@@ -242,13 +245,24 @@ A fresh review of the spec at `e1d9c04` (findings in #44's description). The use
 decisions: remove the 6 ZINC15 resources that check listings until #38 is fixed,
 because the last of them in the insertion order could never be skipped; and
 `downloadDirectory` is `downloads`, while what makes the insertion job's tarball is
-not known (R15, a task before US2). Also: safeguards for files put in place by hand
+not known (R15, a task before US2; answered on 2026-12-27, below). Also: safeguards for files put in place by hand
 (a live trial, recorded checksums, fresh downloads listed in the summary, measured
 minimums); minimums measured on a build with US5; UniProt waits measured by the clock
 with shorter request limits; US5 after US1; tests that pass on today's code marked as
 guards or given cases that fail today; recovery when the refused resource is last, and
 what lowering a minimum mid-release takes; `exitStatusFor` takes the arguments; the
 repeated-name message with unknown names; survey and live-check details.
+
+## Change made on 2026-12-27
+
+The user answered the open question about the insertion job's files: nothing creates
+`addlinks-downloads-v<release>.tar.gz`; it is a holdover from the old insertion job.
+`Jenkinsfile-Insertion` is changed in its own pull request (branch
+`insertion-downloads-folder`, task T023) to copy the download job's files from S3 into
+its workspace's `downloads` folder, the `downloadDirectory` in its `Config` file,
+afresh on every run, a resumed one included, and its archive stage sets
+`addlinksFolder` to `downloads`. The recovery in R15 and contracts/cli.md is rewritten
+to match, and the fifth review's notes on T023 are applied (tasks.md).
 
 ## Open issues this feature covers
 

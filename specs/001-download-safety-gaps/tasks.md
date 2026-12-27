@@ -95,7 +95,7 @@ US2, and reverted when #38 is fixed.
 - [ ] T020 [US2] Reduce `src/main/java/org/reactome/Main.java` to parsing arguments, calling `RunCommand`, logging the summary and calling `System.exit` with its status; remove the `LinkedHashSet` retry code. Add `static int exitStatusFor(String[] args, ToIntFunction<Main> run)`, which parses the arguments with JCommander, returns 2 on a `ParameterException` after printing the usage text to standard error, and logs any exception the run did not handle and returns 3 (research R18, contracts/cli.md "Exit status"), so T012 passes
 - [ ] T021 [US2] Document the exit statuses, the waits between attempts and the summary in `README.md`
 - [ ] T022 [US2] Before merging, try the ZINC15 hand download once for real (quickstart §2, "ZINC15 by hand") and record the result in the pull request; then document in `README.md` how the release team, until #38 is fixed, downloads `zinc_uniprot_ortholog.txt` and `zinc_uniprot_ortholog.csv` by hand, puts them in the download job's `downloads` folder before each download run, and records each file's source URL, date, size and SHA-256 in the release notes (spec Assumptions, "ZINC15"; research R15); say the same in the pull request's description
-- [ ] T023 [US2] Before merging, find out with the release team what creates `addlinks-downloads-v<release>.tar.gz` and how the insertion job's jar, whose `downloadDirectory` is `downloads`, finds the files it unpacks into `/tmp/add-links-downloads`; record the answer in research R15 and contracts/cli.md (recovery option c) in this pull request, and open an issue if the insertion job reads files from somewhere other than where it unpacks them
+- [ ] T023 [US2] Before merging, check that the `Jenkinsfile-Insertion` pull request (branch `insertion-downloads-folder`) has merged: it copies the download job's files from S3 into the insertion workspace's `downloads` folder, the `downloadDirectory` in its `Config` file, afresh on every run, fails if none are copied, and deletes the folder in its archive stage (`addlinksFolder`), replacing the `addlinks-downloads-v<release>.tar.gz` that nothing creates (research R15; recovery in contracts/cli.md). US2 does not merge while the insertion job reads anything other than the files this release's download job uploaded. Tick this with that pull request's number
 
 **Checkpoint**: a run with any failed resource exits 1 and says which; T009, T010, T011, T012, T014, T015 seen failing on the old code (T013 guards the move and may pass at once).
 
@@ -245,16 +245,12 @@ stop the release as designed. By the stop rule agreed for #44, its findings are 
 fixed in the design pull request; each is applied by the pull request that does the
 task named, and that pull request's own review checks it.
 
-- **T023** (medium): make it a merge gate for US2, not just an issue: if the insertion
-  job's jar reads anything other than the files this release's download job made (for
-  example a leftover `downloads/` in the insertion workspace), US2 does not merge until
-  the Jenkinsfile or `Config` is fixed. Reword research R15's "if it reads nothing" to
-  cover "reads other files". Nothing in the repository makes
-  `addlinks-downloads-v<release>.tar.gz` (`Jenkinsfile-Downloads:107` uploads file by
-  file).
-- **T023** (medium): restore in contracts/cli.md and research R15 the rule that a
-  resumed insertion must not reuse `/tmp/add-links-downloads` if the downloads changed
-  since: `Jenkinsfile-Insertion:44-46` skips unpacking whenever the folder exists.
+- **T023** (medium), applied 2026-12-27: make it a merge gate for US2, not just an
+  issue. T023 is now the gate, and the `Jenkinsfile-Insertion` change makes the
+  insertion job read only the files the download job uploaded.
+- **T023** (medium), settled 2026-12-27: a resumed insertion must not reuse an old
+  copy of the downloads. The changed insertion job copies them afresh on every run,
+  a resumed one included, so there is no rule left to restore.
 - **T028** (medium): it is a US1 test; label it US1 in plan.md's tree and in quickstart
   §1 (it is under row 2, which is US2). Make the previous copy at least 3 days old, or
   the fresh-file rule skips the download and the test passes on today's code.
@@ -263,12 +259,12 @@ task named, and that pull request's own review checks it.
   `localName` with one downloaded earlier in the run is reported fresh, which is
   acceptable but say so. In T014, back-date the existing file so the "rewrites" case
   does not depend on timestamp resolution.
-- **T023** (low): in contracts/cli.md, move the "skipped because fresh" bullet
+- **T023** (low), applied 2026-12-27: in contracts/cli.md, move the "skipped because fresh" bullet
   below the paragraph on Guide to Pharmacology and ZINC exceptions it now splits.
-- **T023** (low): "delete the bad file first, or a rerun skips it as fresh" holds for a
+- **T023** (low), applied 2026-12-27: "delete the bad file first, or a rerun skips it as fresh" holds for a
   manual run or a download job that failed before archiving; a finished download job
   deletes `downloads/`, so a rerun starts empty. Say which.
-- **T023** (low): finishing the insertion job by hand after skipping the last resource
+- **T023** (low), applied 2026-12-27: finishing the insertion job by hand after skipping the last resource
   leaves the build marked failed (nothing found downstream reads it) and the last
   `graph.db.before.addlinks.<resource>.<release>` dump on disk; say both.
 - **T031** (low): the hand `curl` in quickstart §2 cannot show a 308 in the

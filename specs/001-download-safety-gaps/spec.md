@@ -94,7 +94,16 @@ From the fourth adversarial review of #44.
 - Q: Where does the download job save its files? → A: `downloadDirectory` in the
   Jenkins `Config` credential is `downloads`. What creates
   `addlinks-downloads-v<release>.tar.gz`, which the insertion job unpacks, is not
-  known; it is found out before User Story 2 merges.
+  known; it is found out before User Story 2 merges. (Answered on 2026-12-27, below.)
+
+### Session 2026-12-27
+
+- Q: What creates `addlinks-downloads-v<release>.tar.gz`, and how does the insertion
+  job's jar find the downloaded files? → A: Nothing creates it; it is a holdover from
+  the old insertion job. `Jenkinsfile-Insertion` is changed to copy the files the
+  download job uploads to S3 into a `downloads` folder in its own workspace, which
+  is the `downloadDirectory` its `Config` file gives the jar, and its archive stage
+  sets `addlinksFolder` to `downloads` (Assumptions, "Release pipeline").
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -562,7 +571,13 @@ it. Check that every resource has a minimum.
   are fixed and run again. In the insertion job, a refused or failed resource fails its
   step and stops the job; the release team restores its backup and then resumes from
   it, or skips it (contracts/cli.md, recovery). FR-008, FR-023 and FR-024 apply within
-  a single run, such as a manual `-d -i` run. The Jenkinsfiles are not changed.
+  a single run, such as a manual `-d -i` run. One Jenkinsfile change, in its own pull
+  request (decided 2026-12-27): `Jenkinsfile-Insertion` copies the files the download
+  job uploaded to S3, file by file, into a `downloads` folder in its workspace (the
+  `downloadDirectory` in its `Config` file) afresh on every run, a resumed one
+  included, fails if there are none, and deletes the folder in its archive stage. It
+  replaced unpacking `addlinks-downloads-v<release>.tar.gz` into
+  `/tmp/add-links-downloads`, a holdover that nothing creates.
 - **ZINC15** (decided 2026-12-26, after the third and fourth reviews of #44): the 8
   ZINC15 resources (#38) fail every download behind its CAPTCHA, so from User Story 2
   on they would stop the release. Until #38 is fixed:
@@ -582,11 +597,7 @@ it. Check that every resource has a minimum.
     URL, date, size and SHA-256 in its notes; the run summary lists downloads skipped as
     fresh (FR-006); and the two resources' minimums are set from the first files
     downloaded by hand (User Story 6).
-- **Not known** (2026-12-26): what creates `addlinks-downloads-v<release>.tar.gz`, which
-  the insertion job unpacks into `/tmp/add-links-downloads`, and how the insertion jar,
-  whose `downloadDirectory` is also `downloads`, then finds the files. It is found out
-  before User Story 2 merges (tasks), and the recovery that runs the downloads again
-  waits on it. The ComplexPortal SARS resources (#45) fail at insertion and stop the
+- **ComplexPortal SARS** (#45): its resources fail at insertion and stop the
   insertion job, as they already do today; resuming after them works, as they are not
   last.
 - **Retries**: the existing retry count and the freshness rule (a file under 3 whole

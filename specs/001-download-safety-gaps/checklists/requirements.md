@@ -57,3 +57,7 @@
   origin of the insertion job's tarball recorded as an assumption to settle before
   User Story 2 merges. The decisions are the user's, under Clarifications.
   Re-checked: 16/16.
+- 2026-12-27: the insertion job's tarball settled (nothing creates it): the "Release
+  pipeline" assumption now records one `Jenkinsfile-Insertion` change, copying the
+  download job's files into its `downloads` folder, and the "Not known" assumption is
+  removed. The decision is the user's, under Clarifications. Re-checked: 16/16.

@@ -53,11 +53,11 @@ list after it is exactly what `-l` prints.)
   and the target's host only), with an HTML page unless the resource's download entry
   has `"htmlExpected": true`, with no answer within its timeout, or with a body cut
   short (announced length or chunked). See [research.md R1, R2, R17](../research.md).
+  Exceptions (research R3): Guide to Pharmacology deletes its old file first, so a
+  failure leaves no file; ZINC deletes an old file it finds invalid.
 - A download skipped because its file is fresh (under 3 whole days old) counts as
   succeeded and is listed in the summary as fresh, so a file put in place by hand is
   visible.
-  Exceptions (research R3): Guide to Pharmacology deletes its old file first, so a
-  failure leaves no file; ZINC deletes an old file it finds invalid.
 - A UniProt-mapped download fails when a batch still fails after 3 more tries (10, 30
   and 90 seconds apart), including a batch whose results cannot be parsed (research
   R9); accessions UniProt could not map are logged, not a failure.
@@ -87,7 +87,8 @@ Refusing COSMIC: cosmic_genes.tsv maps 812 identifier pairs (minimum 9300)
 - A failed insertion may leave part of that resource's data in the graph; inserting
   again without restoring duplicates links. Recovery (research R15):
   - In Jenkins: restore the backup `Jenkinsfile-Insertion` took before that resource,
-    then resume from it. A resumed job reuses `/tmp/add-links-downloads`.
+    then resume from it. A resumed job copies the downloads from S3 again into its
+    `downloads` folder, so it inserts what the download job last uploaded.
   - After a manual `-d -i` run: there is no per-resource backup, so back up the whole
     graph before the run and restore it whole after a failed insertion.
   - A resource refused by the pair check, or one that fails at insertion every time
@@ -95,14 +96,18 @@ Refusing COSMIC: cosmic_genes.tsv maps 812 identifier pairs (minimum 9300)
     backup, either:
     - skip it by resuming from the next resource, and open an issue (the default for
       a single resource). If it is the last resource, finish the job by hand: archive
-      its `reports` and delete `/tmp/add-links-downloads`, as the archive stage would,
-      or the next release's setup fails on the leftover folder;
+      its `reports` and delete its `downloads` folder, as the archive stage would, and
+      delete the last `graph.db.before.addlinks.<resource>.<release>` dump. The build
+      stays marked failed;
     - lower its minimum in a pull request, if it genuinely shrank. The insertion job
       builds from the repository, so the release takes everything else merged by
       then, and the pull request gets the full review first;
-    - get a good file into the insertion job's files: how waits on finding out what
-      makes the downloads tarball (research R15). Delete the bad file first, or a
-      rerun of the downloads skips it as fresh.
+    - get a good file into the download job's S3 folder, by running the download
+      job again or uploading the file by hand, then resume from the resource: the
+      resumed job copies it (research R15). A finished download job deleted its
+      `downloads` folder, so its rerun fetches everything; only if a download job
+      that failed left that folder behind, delete the bad file from it first, or the
+      rerun skips it as fresh.
 - `-i` alone inserts whatever files are on disk, as today: that is the deliberate way to
   insert an existing file.
 
