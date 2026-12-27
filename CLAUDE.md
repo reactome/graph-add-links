@@ -59,6 +59,16 @@ the depth to the change. The reviewer's job is to break the change, not approve 
   what was checked, and for each finding the fix commit or why it was rejected.
   "No findings" still lists what was checked. Review again if the fixes change
   behaviour.
+- **Design-only pull requests** (a spec, plan or tasks under `specs/`, no code):
+  - "Change behaviour" means changing a decision: a requirement, a choice between
+    options, or the order of delivery. A fix to wording, references or detail does
+    not call for another review.
+  - Before any re-review, agree a stop rule with the person who owns the pull
+    request. By default, only a finding that would let wrong or stale links be
+    inserted, leak credentials, or leave the release unable to finish or recover is
+    fixed in that pull request. Other findings are recorded in `tasks.md` against the
+    tasks that will implement them, and those pull requests' own reviews check them.
+  - Record the stop rule in the pull request description with the review.
 - Merge with a merge commit, then delete the branch.
 
 ## Periodic review
