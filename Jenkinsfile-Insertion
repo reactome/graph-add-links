@@ -35,25 +35,27 @@ pipeline{
 			}
 		}
 
-		// Download from S3 the addlinks files that should have been created by the AddLinks-Downloads step.
+		// Copies from S3 the files the AddLinks-Download job uploaded, file by file, into the workspace's
+		// "downloads" folder: the downloadDirectory the 'Config' file gives the jar.
 		stage('Setup: Download AddLinks files from S3 bucket'){
 			steps{
 				script{
-					// A failed run leaves the downloads in /tmp (they are only deleted by the archive stage),
-					// and moving a fresh copy over them would fail.
-					if (resumeFromResource() && fileExists('/tmp/add-links-downloads')) {
-						echo "Resuming from ${resumeFromResource()}: reusing the downloads already in /tmp/add-links-downloads"
-						return
-					}
-
+					// Must match downloadDirectory in the 'Config' credential file, which is relative to the
+					// workspace, as in Jenkinsfile-Downloads.
+					def addlinksFolder = "downloads"
 					def releaseVersion = utils.getReleaseVersion()
-					def downloadsArchive = "addlinks-downloads-v${releaseVersion}.tar"
-					sh "aws s3 --no-progress cp ${env.S3_RELEASE_DIRECTORY_URL}/${releaseVersion}/add_links/downloads/data/${downloadsArchive}.gz ."
-					sh "gunzip ${downloadsArchive}.gz"
-					sh "tar -xvf ${downloadsArchive}"
-					sh "mv tmp/add-links-downloads/ /tmp/"
-					sh "rmdir tmp"
-					sh "rm $downloadsArchive"
+					def s3Downloads = "${env.S3_RELEASE_DIRECTORY_URL}/${releaseVersion}/add_links/downloads/data/"
+
+					// Copied afresh on every run, a resumed one included, so a folder left by a failed run
+					// is never reused once the downloads have been fixed and uploaded again.
+					// files_and_sizes.txt is the download job's listing for the next release, not a download.
+					sh "rm -rf ${addlinksFolder}"
+					sh "aws s3 --no-progress cp --recursive --exclude files_and_sizes.txt ${s3Downloads} ${addlinksFolder}/"
+
+					def foundFiles = sh(script: "find ${addlinksFolder} -type f | grep -q .", returnStatus: true) == 0
+					if (!foundFiles) {
+						error("No AddLinks downloads found in ${s3Downloads}: run AddLinks-Download for release ${releaseVersion} first")
+					}
 				}
 			}
 		}
@@ -191,7 +193,7 @@ pipeline{
 		stage('Post: Archive Outputs'){
 			steps{
 				script{
-					def addlinksFolder = "/tmp/add-links-downloads/"
+					def addlinksFolder = "downloads"
 					def dataFiles = []
 					def logFiles = ["reports"]
 					def foldersToDelete = ["reports/", "$addlinksFolder"]
