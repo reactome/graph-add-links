@@ -61,7 +61,7 @@ pipeline{
 					}
 
 					def releaseVersion = utils.getReleaseVersion()
-					def s3Downloads = "${env.S3_RELEASE_DIRECTORY_URL}/${releaseVersion}/add_links/downloads/data/"
+					def s3Downloads = "${s3ReleaseDirectory()}/${releaseVersion}/add_links/downloads/data/"
 
 					// What is in S3, with sizes and dates, so the build log shows what this run inserts from.
 					sh "aws s3 ls --recursive ${s3Downloads}"
@@ -347,4 +347,14 @@ def downloadsMatchListing(folder, listing) {
 		''')
 	}
 	return status == 0
+}
+
+// The S3 folder of all releases, shared with Jenkinsfile-Downloads, which uploads what this job reads.
+// Anything but an s3:// address fails the build, as in Jenkinsfile-Downloads.
+def s3ReleaseDirectory() {
+	def directory = env.S3_RELEASE_DIRECTORY_URL
+	if (!directory?.startsWith("s3://")) {
+		error("S3_RELEASE_DIRECTORY_URL must be an s3:// address, not '${directory}'")
+	}
+	return directory
 }

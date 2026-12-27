@@ -48,7 +48,7 @@ pipeline{
 					def releaseVersion = utils.getReleaseVersion()
 					def fileListing = "files_and_sizes.txt"
 
-					sh "aws s3 cp s3://reactome/private/releases/$previousReleaseVersion/add_links/downloads/data/$fileListing ."
+					sh "aws s3 cp ${s3ReleaseDirectory()}/$previousReleaseVersion/add_links/downloads/data/$fileListing ."
 					sh "java -jar target/graph-add-links-verifier-jar-with-dependencies.jar --download_directory downloads -r $releaseVersion"
 				}
 			}
@@ -76,7 +76,7 @@ pipeline{
 
 					// Creates list of files and their sizes in the "downloads" directory and uploads it to S3
 					sh "find downloads/ -type f -exec stat --printf=\"%s %n\n\" {} + | sed 's|^\\./||' > $fileListing"
-					sh "aws s3 cp $fileListing s3://reactome/private/releases/$releaseVersion/add_links/downloads/data/"
+					sh "aws s3 cp $fileListing ${s3ReleaseDirectory()}/$releaseVersion/add_links/downloads/data/"
 				}
 			}
 		}
@@ -104,10 +104,21 @@ pipeline{
 					def logFiles = ["logs/*"]
 					def foldersToDelete = ["logs", "$addlinksFolder"]
 
-					sh "aws s3 cp --recursive ${addlinksFolder} s3://reactome/private/releases/${releaseVersion}/add_links/downloads/data/"
+					sh "aws s3 cp --recursive ${addlinksFolder} ${s3ReleaseDirectory()}/${releaseVersion}/add_links/downloads/data/"
 					utils.cleanUpAndArchiveBuildFiles("add_links/downloads", dataFiles, logFiles, foldersToDelete)
 				}
 			}
 		}
 	}
+}
+
+// The S3 folder of all releases, shared with Jenkinsfile-Insertion, which reads what this job uploads.
+// Unset, "aws s3 cp <file> null/..." would copy to a local folder and succeed, so anything but an
+// s3:// address fails the build.
+def s3ReleaseDirectory() {
+	def directory = env.S3_RELEASE_DIRECTORY_URL
+	if (!directory?.startsWith("s3://")) {
+		error("S3_RELEASE_DIRECTORY_URL must be an s3:// address, not '${directory}'")
+	}
+	return directory
 }
