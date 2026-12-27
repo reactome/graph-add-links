@@ -18,46 +18,70 @@ mvn test
 
 Expected: all tests pass, none touches the network or a graph database. For each story
 the pull request names its new tests and shows each one failing on the code without the
-change (SC-006), for example by reverting the main-code commit and rerunning
-`mvn test -Dtest=<TestClass>`.
+change (SC-006). A test that only fails to compile without the change proves nothing,
+so:
+
+- **A test of existing code through a new seam**: add the seam in its own commit that
+  changes no behaviour, run the test on that commit, and see the assertion fail.
+- **A test of a new class**: break the class on purpose (a plain `HashMap` in
+  `RunReport`, a check removed, a wait skipped), see the test fail, and restore it.
+- **A test of a race** (many failures at once): run it against the broken version
+  enough times to see it fail at least once, and say how many runs that took.
+
+The pull request records which method each test used.
 
 | Story | Tests that prove it |
 |---|---|
-| 1 | Shared download against a local server answering 404, 500, 204, an `http`→`https` 301, a 200 with `text/html` (refused, and accepted when the entry has `htmlExpected`), and a chunked body cut short: the existing file is unchanged, no `.part` file is left, and the message has no query string. A normal 200 is saved byte for byte; the request sends `Accept: */*`. FlyBase's listing: an error status fails, an HTML listing does not. Entries sharing a `localName` agree on URL and `htmlExpected`. |
-| 2 | Run logic with fake retrievers and zero waits: one always failing (4 attempts, exit 1, named in summary), one failing once (exit 0), waits asked for only for failed resources and in the order 1, 5, 15 minutes, many failing in parallel repeated 100 times (none lost), download failure skips insertion of that resource only, a failed write to the graph fails that resource and not the next. `Main.exitStatusFor` gives 3 for an unexpected exception. |
-| 3 | `-r COMSIC`, `-r COSMIC,Nope`, `-r cosmic`, `-r ""`, `-r " HGNC"`, `-r HGNC,HGNC`: exit 2, nothing run, message as in the contract; known names run. |
+| 1 | Shared download against a local server answering 404, 500, 204, an `http`→`https` 301, a 200 with `text/html` (refused, and accepted when the entry has `htmlExpected`), and a chunked body cut short: the existing file is unchanged, no `.part` file is left, and the message has no query string. A normal 200 is saved byte for byte; the request sends `Accept: */*`. FlyBase's listing: an error status fails, an HTML listing does not. Entries sharing a `localName` are configured alike, `htmlExpected` included (the existing `SharedLocalFileConfigurationTest`). |
+| 2 | Run logic with fake retrievers and zero waits: one always failing (4 attempts, exit 1, named in summary), one failing once (exit 0), waits asked for only for failed resources and in the order 1, 5, 15 minutes, many failing in parallel repeated 100 times (none lost), download failure skips insertion of that resource only, a failed write to the graph fails that resource and not the next. `Main.exitStatusFor` gives 3 for an unexpected exception and 2 for an option the command line does not accept. A real multi-file retriever (CTDGene) against a local server whose second file fails: the resource fails. |
+| 3 | `-r COMSIC`, `-r COSMIC,Nope`, `-r cosmic`, `-r ""`, `-r " HGNC"`, `-r HGNC,HGNC` ("Repeated resource name(s)"): exit 2, nothing run, message as in the contract; known names run. |
 | 4 | COSMIC processor with fake ReferenceGeneProducts: primary-name match linked, synonym-only match not, no names not, two products on one accession each contribute their primary name, nothing matching refused. |
-| 5 | Each UniProt retriever made to fail after part of its content: previous file unchanged, no file created when there was none, a stale `.part` from a killed run removed, curl failure or job `ERROR`, `FAILED` or `ABORTED` fails the download, job `NEW` keeps polling, a results answer that is an error, HTML or empty fails, `failedIds` are logged, every curl call carries its timeouts. The FlyBase listing and both Pharos requests fail against a server that never answers (timeouts set to a second in the test). |
+| 5 | Each UniProt retriever made to fail after part of its content: previous file unchanged, no file created when there was none, a stale `.part` from a killed run removed, curl failure or job `ERROR`, `FAILED` or `ABORTED` fails the download, job `NEW` keeps polling, a results answer that is an error, HTML or empty fails, `failedIds` are logged, every curl call carries its timeouts, a batch failing once then succeeding is retried and the download succeeds, a batch failing 4 times fails it. The FlyBase listing and both Pharos requests fail against a server that never answers (timeouts set to a second in the test). |
 | 6 | Pair check with fake processors: 0 refused, below minimum refused with count and minimum, at minimum accepted, refused resource not inserted and others still are. Every resource in `identifier-resources.json` has a valid minimum. |
 
 ## 2. Live measurements (once each, on the release server)
 
-### Content types (before the User Story 1 change merges)
+### Content types and statuses (before the User Story 1 change merges)
 
-For every download URL in `identifier-resources.json` that the shared download fetches,
-record the content type of a real GET (not `curl -sI`: some servers answer HEAD
-differently), with the header this feature sends:
+Run the US1 build (with `htmlExpected` set nowhere) for every resource into a scratch
+download directory, with a scratch `config.properties`:
 
 ```bash
-curl -s -L -o /dev/null -w '%{http_code} %{content_type}\n' -H 'Accept: */*' "$URL"
+java -jar graph-add-links-jar-with-dependencies.jar -c scratch-config.properties -d
 ```
 
-Some need their own handling, and are checked through their retriever instead of a bare
-`curl`: COSMIC (signed URL from an authenticated request), FlyBase (file name read
-from the listing), and resources behind a login (`AuthenticationBasicFileRetriever`).
-Pharos, the UniProt mapping and BioMart do not use the shared download, so the HTML
-check does not apply to them. List the downloads whose real file is served as HTML.
-Those, and only those, get `"htmlExpected": true` (contracts/identifier-resources.md).
-Paste the survey in the pull request. Without this, a resource served as HTML would
-stop every release.
+The run's summary lists every download the new check refuses: an HTML answer, a
+status other than 200, or a redirect the JDK does not follow (a 308, or between `http`
+and `https`, which `curl -L` would have hidden). This covers the downloads with their
+own handling (COSMIC, FlyBase, resources behind a login) through their real retrievers.
+For each refusal, decide:
+
+- the real file is served as HTML: set `"htmlExpected": true` on that entry, and on
+  every entry sharing its `localName` (contracts/identifier-resources.md);
+- the URL redirects or has moved: fix the URL in `identifier-resources.json`;
+- the resource is really down or behind a CAPTCHA (ZINC15, #38): note it.
+
+To look at one URL by hand, send what the Java download sends and do not follow
+redirects:
+
+```bash
+curl -s -o /dev/null -A 'Mozilla/5.0' -H 'Accept: */*' \
+  -w '%{http_code} %{content_type} %{redirect_url}\n' "$URL"
+```
+
+Paste the refusals and what was done about each in the pull request. Without this, a
+resource served as HTML or behind a new redirect would stop every release.
 
 ### Minimums (User Story 6)
 
-After a download run, with the new jar:
+The download job deletes its files after archiving them, so measure on the previous
+release's archived downloads (the tarball `Jenkinsfile-Insertion` unpacks), unpacked into
+a scratch directory, against that release's graph database (read-only; COSMIC and the
+UniProt-derived processors read it), with the new jar:
 
 ```bash
 java -cp graph-add-links-jar-with-dependencies.jar \
-  org.reactome.tools.IdentifierPairCounter -c /path/to/config.properties
+  org.reactome.tools.IdentifierPairCounter -c /path/to/scratch-config.properties
 ```
 
 Expected: one line per resource with its pair count, and no insertion. Paste the output
@@ -83,27 +107,34 @@ and added, with a sample of each (FR-016).
 
 ## 4. Live run (before the release that depends on it)
 
-On the release server, in a scratch download directory. Any step with `-i` runs against a
-scratch graph database (a copy of the release's, configured in a separate
-`config.properties`), never the release graph:
+On the release server, with a scratch `config.properties` (`-c scratch-config.properties`
+in every step) that points at a scratch download directory and, for any step with `-i`,
+at a scratch graph database (a copy of the release's), never the release graph:
 
-1. `java -jar … -d -r HGNC,COSMIC` with network access: expected exit 0 and a summary
-   saying both succeeded.
-2. `java -jar … -d -r COMSIC`: expected exit 2, nothing downloaded, the valid names listed.
-3. `java -jar … -c scratch-config.properties -d -i -r HGNC` with the HGNC download URL pointed at a missing file
-   (a copy of `identifier-resources.json` in a test build): expected exit 1, HGNC named
-   as failed in the summary, the previous HGNC file unchanged and HGNC not inserted.
-4. `java -jar … -d -r DbSNPGene` (a UniProt-mapped resource): expected exit 0 and a
-   file whose pair count matches the previous release's within a few percent, proving the
-   UniProt job-status and curl changes on the real service.
-5. The Jenkins download job with one resource made to fail (as in step 3): expected the
-   job to fail before its review and archive stages, and the insertion job to refuse to
-   start (spec, Assumptions, "Release pipeline"). Until the ZINC15 resources (#38) are
-   removed or fixed, the job fails on them too; check the summary names the resource
-   made to fail as well as them.
-6. The first full release run: expected no resource inserted with zero links (SC-009).
-   Compare each resource's link count with the previous release's, and look into any
-   that dropped by more than half.
+1. `java -jar … -c scratch-config.properties -d -r HGNC,COSMIC` with network access:
+   expected exit 0 and a summary saying both succeeded.
+2. `java -jar … -c scratch-config.properties -d -r COMSIC`: expected exit 2, nothing
+   downloaded, the valid names listed.
+3. Back-date the HGNC file from step 1 so it is no longer fresh
+   (`touch -d '4 days ago' <download dir>/hgnc_complete_set.txt`) and keep a copy. Then
+   `java -jar … -c scratch-config.properties -d -i -r HGNC` with the HGNC download URL
+   pointed at a missing file (a copy of `identifier-resources.json` in a test build):
+   expected exit 1, HGNC named as failed in the summary, the HGNC file byte-identical to
+   the copy, and nothing inserted for HGNC in the scratch graph.
+4. `java -jar … -c scratch-config.properties -d -r DbSNPGene` (a UniProt-mapped
+   resource): expected exit 0 and a file whose pair count matches the previous release's
+   within a few percent, proving the UniProt job-status, results and curl changes on the
+   real service.
+5. Do not run the production Jenkins jobs as a test: a failed download build makes the
+   insertion job refuse the real release, and a passing check would insert into the
+   release graph. Instead, confirm the insertion job's gate by reading
+   `checkUpstreamBuildsSucceeded` (`Jenkinsfile-Insertion:32`), and record the first real
+   download job after US2: it fails on any failed resource before its review and archive
+   stages (spec, Assumptions, "Release pipeline"), unless the ZINC15 files were put in
+   place by hand first.
+6. The first full release run: expected no resource inserted from a file below its
+   minimum (SC-009). Compare each resource's link count with the previous release's,
+   and look into any that dropped by more than half.
 
 Each pull request says which of these were run against the real resources, and if
 not, why (CLAUDE.md).

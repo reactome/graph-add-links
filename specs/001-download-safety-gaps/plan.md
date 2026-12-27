@@ -16,8 +16,9 @@ The approach, from [research.md](./research.md):
   its own resource (R16). Every other story reports its failures through it, so it
   comes first. In production a failed download fails the Jenkins download job, which
   stops the release until it is fixed (R15, the user's choice; no Jenkinsfile change).
-  The 8 ZINC15 resources (#38) fail every download, so the first release after this
-  merges stops until they are removed or fixed (accepted; R15).
+  The 8 ZINC15 resources (#38) fail every download, so until #38 is resolved the
+  release team downloads their files by hand before each download run (R15, the user's
+  choice); 6 of them still fail at insertion and are skipped.
 - **The shared download** (User Story 1) refuses any status but 200, including a
   redirect the JDK did not follow, and any HTML answer unless the resource expects
   HTML, which also catches a login page behind a followed redirect (R1, the user's
@@ -27,7 +28,8 @@ The approach, from [research.md](./research.md):
   anything runs, with exit status 2; a repeated name is refused too.
 - **Whole-file writes** (User Story 5): the temp-file-and-move helper moves down to
   `SingleRetriever`, so the two UniProt retrievers can use it. The UniProt mapping also
-  stops ignoring `curl` failures and refuses a results answer it cannot parse (R9).
+  stops ignoring `curl` failures and refuses a results answer it cannot parse, after
+  retrying the failed batch up to 3 times (R9).
   Every download that had none gets timeouts (R17).
 - **One central pair check** (User Story 6) sits on the insertion path and refuses a
   resource whose file maps 0 pairs, or fewer than its new `minimumIdentifierPairs` in
@@ -121,7 +123,7 @@ resource/otheridentifiers/OtherIdentifiersCreator.java, graphnodes/GraphNode.jav
 graphdb/ReactomeGraphDatabase.java         # close session and driver before exit (US2, R16)
 resource/cosmic/COSMICFileProcessor.java   # first gene name only (US4)
 utils/SafeMessages.java                    # new: describeUrl, describeRedirect, describe(Throwable) (FR-017)
-utils/zinc/ZincBasicFileRetriever.java     # uses SafeMessages.describeRedirect
+utils/zinc/ZincBasicFileRetriever.java     # keeps its own describeRedirect (host and path), built with SafeMessages.describeUrl
 utils/ResourceJSONParser.java              # getMinimumIdentifierPairs(resourceName); htmlExpected per download
 DownloadInfo.java                          # Downloadable.isHtmlExpected() (US1)
 tools/IdentifierPairCounter.java           # new: print pair counts per resource, no insertion (US6)
@@ -129,9 +131,10 @@ src/main/resources/identifier-resources.json   # minimumIdentifierPairs per reso
 README.md                                  # exit status, -r checking, minimums
 
 src/test/java/org/reactome/
-├── MainTest.java                                      # new: exit status 3 (R18)
+├── MainTest.java                                      # new: exit status 3, and 2 for a bad option (R18)
+├── referencecreators/WriteResultCheckTest.java        # new: write results consumed and checked (R16)
 ├── run/RunCommandTest.java, RunReportTest.java, ResourceNamesTest.java, IdentifierPairCheckTest.java, ResourceFactoryTest.java   # new
-├── DownloadInfoTest.java, run/SharedLocalNameConfigurationTest.java   # new: htmlExpected; shared files agree
+├── DownloadInfoTest.java                              # new: htmlExpected (shared files: existing utils/SharedLocalFileConfigurationTest)
 ├── tools/IdentifierPairCounterTest.java               # new
 ├── run/MinimumIdentifierPairsConfigurationTest.java   # new: every resource has a valid minimum
 ├── retrievers/BasicFileRetrieverResponseTest.java     # new: statuses, redirect, HTML; TruncatedChunkedResponseTest.java: cut-short chunked body
@@ -156,17 +159,19 @@ gets the adversarial review in CLAUDE.md.
 1. **US2, run report and exit status.** Adds `run/` (without the pair check), fixes the
    parallel-set race, waits between attempts, skips inserting a resource whose download
    failed, and keeps going after a failed insertion. Adds `SafeMessages` (R12), which the
-   summary needs. Others build on it. Its description warns the release team that the
-   ZINC15 resources (#38) will stop the next release (R15).
+   summary needs. Others build on it. It documents in the README how the release team
+   puts the ZINC15 files (#38) in place by hand, and its description tells them (R15).
 2. **US1, shared download response check.** After 1, which brings `SafeMessages`. Needs
-   the content-type survey (quickstart §2) before merging, so no resource served as HTML
-   starts stopping releases.
+   the survey (quickstart §2, a download run of this build) before merging, so no
+   resource served as HTML, or behind a redirect the JDK does not follow, starts
+   stopping releases.
 3. **US3, `-r` names.** Small, after 1 (it uses `RunCommand`).
 4. **US5, whole-file writes, UniProt curl checks and timeouts.** Needs the live UniProt
    check (quickstart §4, step 4) before merging.
 5. **US6a, central pair check (minimum 1 for all) and `IdentifierPairCounter`.** After 1.
-6. **US6b, measured minimums.** After running the counter on the release server, and
-   before the next release run: until then every minimum is 1 (spec, Edge Cases).
+6. **US6b, measured minimums.** After running the counter on the previous release's
+   archived downloads and graph (quickstart §2), and before the next release run: until
+   then every minimum is 1 (spec, Edge Cases).
 7. **US4, COSMIC primary name.** Any time; needs the graph-database checks in
    quickstart §3 for its description.
 
@@ -206,6 +211,21 @@ gets no HTML refusal (R3); the minimum pair count catches a cut-short body only 
 it lost more than about half its pairs (R2); recovery steps (R15); the freshness rule's
 wording; this table.
 
+## Changes made after the third review of #44
+
+A fresh review of the spec at `bbbf41c` (findings in #44's description). The user's
+decisions: download the ZINC15 files by hand until #38 is resolved (R15); retry a
+failed UniProt batch inside the download (R9, FR-030); record that the pair check does
+not see identifiers that match nothing in the graph, rewording SC-009, for spec 002;
+and document the recovery when a resource is refused at insertion (R15,
+contracts/cli.md). Also: the survey is now a download run of the US1 build
+(quickstart §2); the live checks no longer run the production Jenkins jobs, and step
+3 back-dates its file; how to show a test fails when its class is new (quickstart §1);
+the minimums are measured on the previous release's archive; exit 2 for a bad option;
+a message for a repeated `-r` name; FR-026 says what a read timeout bounds; the shared
+files are 15, already checked by an existing test (task dropped); the FlyBase test
+seam; outcomes keyed by resource and stage (R4); stale line numbers.
+
 ## Open issues this feature covers
 
 | Issue | Covered by | Closed by this feature? |
@@ -214,7 +234,7 @@ wording; this table.
 | #29 download failures only logged | US2 | Yes |
 | #30 partial UniProt files | US5 | Yes |
 | #31 UniProt errors and timeouts | US5: curl and job status, results parsed, `failedIds` logged (R9); timeouts for UniProt, FlyBase and Pharos (R17). Replacing curl with an HTTP client is not done (R9). | Yes, noting curl stays |
-| #32 error pages saved as files | US1: status, HTML refused, and `Accept: */*` instead of the header preferring HTML (T026). HGNC over `http://` is out of scope. | No: stays open for HGNC over `http://` |
+| #32 error pages saved as files | US1: status, HTML refused, and `Accept: */*` instead of the header preferring HTML (T025). HGNC over `http://` is out of scope. | No: stays open for HGNC over `http://` |
 | #33 Pharos paging truncation | Not covered | No |
 | #34 retry loop: lost failures, attempt count, no backoff, typos retried | US2 (R4 race, FR-010 count, FR-029 waits), US3 (typos refused) | Yes |
 | #35 COSMIC signed URL in messages | Already fixed by #20; SafeMessages guards the summary | Yes, citing #20 |

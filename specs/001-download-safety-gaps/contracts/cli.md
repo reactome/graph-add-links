@@ -9,7 +9,7 @@ What the release team and Jenkins can rely on after this feature. Options are un
 |---|---|
 | 0 | Every resource asked for was downloaded (or was fresh) and/or inserted, as asked. Also `-h` and `-l`. |
 | 1 | At least one resource failed to download after 4 attempts, or was refused or failed when processed or inserted, or was not inserted because its download failed in this run. |
-| 2 | Usage error: an unknown or repeated `-r` name (nothing was run). |
+| 2 | Usage error: an unknown or repeated `-r` name, or an option the command line does not accept (nothing was run). |
 | 3 | Unexpected error: an exception the run did not handle. |
 
 In production (the Jenkins download job), status 1 fails the job before its review and
@@ -20,8 +20,9 @@ failed download stops the release (spec, Assumptions, "Release pipeline").
 
 - Checked before the configuration file is read and before any download or insertion.
 - Exact, case-sensitive match against the names `-l` lists. Names are not trimmed.
-- A name given more than once is refused like an unknown one (inserting a resource
-  twice would duplicate its links).
+- A name given more than once is refused, with exit 2 (inserting a resource twice
+  would duplicate its links), and standard error gets
+  `Repeated resource name(s): HGNC`.
 - `-l` keeps printing the line `Supported Resource Names: ` (today with a trailing
   space, which is kept) followed by one name per line: `Jenkinsfile-Insertion` finds the
   header text without the space and parses the names after it.
@@ -35,15 +36,15 @@ COSMIC
 ...
 ```
 
-(One line per unknown name may carry a "did you mean" for a case-only difference; the
+(Each unknown name may carry a "did you mean" for a case-only difference; the
 list after it is exactly what `-l` prints.)
 
 ## Download step (`-d`)
 
 - A resource is tried up to 4 times (once, then 3 retries); each retry is logged as
   "attempt n of 4". Before each retry the resources that failed wait 1, then 5, then
-  15 minutes, and the wait is logged (FR-029); a resource that always fails adds about
-  21 minutes to the run.
+  15 minutes, and the wait is logged (FR-029); a resource that always fails adds those
+  21 minutes plus three more attempts of the slowest failing resource to the run.
 - A download fails, leaving the previous file as it was, when the server answers with
   any status but 200, with a redirect that is not followed (the message gives the status
   and the target's host only), with an HTML page unless the resource's download entry
@@ -51,8 +52,11 @@ list after it is exactly what `-l` prints.)
   short (announced length or chunked). See [research.md R1, R2, R17](../research.md).
   Exceptions (research R3): Guide to Pharmacology deletes its old file first, so a
   failure leaves no file; ZINC deletes an old file it finds invalid.
-- A UniProt-mapped download fails when any batch's results cannot be parsed
-  (research R9); accessions UniProt could not map are logged, not a failure.
+- A UniProt-mapped download fails when a batch still fails after 3 more tries (10, 30
+  and 90 seconds apart), including a batch whose results cannot be parsed (research
+  R9); accessions UniProt could not map are logged, not a failure.
+- A timeout is on connecting and on silence between reads; only the UniProt requests
+  also have an overall limit (research R17).
 - Every log line and reason about a failed attempt goes through the same redaction as
   the summary: no query strings or user info.
 - No file is ever seen partly written; a failed download leaves no `.part` file behind.
@@ -81,6 +85,13 @@ Refusing COSMIC: cosmic_genes.tsv maps 812 identifier pairs (minimum 9300)
     downloads were run again since, delete that folder first so the new files are used.
   - After a manual `-d -i` run: there is no per-resource backup, so back up the whole
     graph before the run and restore it whole after a failed insertion.
+  - A resource refused by the pair check, or one that fails at insertion every time
+    (the 6 ZINC15 resources that check listings, ComplexPortal SARS), fails again if
+    resumed from. After restoring its backup, either: skip it by resuming from the
+    next resource and open an issue (the default for a single resource); lower its
+    minimum in a reviewed pull request, if it genuinely shrank; or, if its file was
+    bad, run the downloads again, delete `/tmp/add-links-downloads`, and resume from
+    it (research R15).
 - `-i` alone inserts whatever files are on disk, as today: that is the deliberate way to
   insert an existing file.
 

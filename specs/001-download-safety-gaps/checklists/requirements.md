@@ -47,3 +47,7 @@
   parse) added after the second adversarial review of #44; the two decisions (accept
   that ZINC15 stops the release; wait between attempts) are the user's, recorded under
   Clarifications. Re-checked: 16/16.
+- 2026-12-26: after the third adversarial review of #44: FR-026, FR-030 and SC-009
+  reworded (read timeouts, UniProt batch retries, what the pair check can promise), and
+  the ZINC15 procedure, the graph-match limit and the recovery after a refusal added;
+  the decisions are the user's, recorded under Clarifications. Re-checked: 16/16.

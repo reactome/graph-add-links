@@ -35,11 +35,16 @@ declare. It:
   redirect's host only (FR-002), never its path, query string or user info;
 - refuses a `Content-Type` containing `html`, whichever redirects led there, unless the
   resource's download entry has `"htmlExpected": true` (FR-025, the user's choice).
-  Which resources really serve HTML is found by a content-type survey of every
-  download URL before the change merges (quickstart §2), so no legitimate download
-  starts failing. Entries that share a `localName` must agree on `htmlExpected` and on
-  their URL (ENZYME and ExplorEnz share `IntEnz.dat`; GTPLigands and PharmacoDB share
-  `gtp-ligands.csv`), which a configuration test checks.
+  Which resources really serve HTML, and which will newly fail the status check (a
+  308, or a redirect between `http` and `https`, which `curl -L` follows and
+  `HttpURLConnection` does not), is found by a survey before the change merges: a full
+  download run of the US1 build into a scratch directory, listing every refusal
+  (quickstart §2), so no legitimate download starts failing. Entries that share a
+  `localName` (15 file names: `IntEnz.dat`, `gtp-ligands.csv`,
+  `zinc_uniprot_ortholog.csv` and the 12 `biomart/*_uniprot` files) must be configured
+  alike, `htmlExpected` included; the existing
+  `src/test/java/org/reactome/utils/SharedLocalFileConfigurationTest.java` already
+  compares their whole download entries.
 - sends `Accept: */*`, not today's header that prefers `text/html` (#32).
 
 206 is not accepted: no download asks for a range.
@@ -99,8 +104,8 @@ leaves a stale file to insert; with downloads now failing the run (US2), they ar
 `parallelStream().forEach`, which is not thread-safe: two failures at once can lose one
 or corrupt the set.
 
-**Decision**: a `RunReport` that holds one outcome per resource in a
-`ConcurrentHashMap`, written once per attempt by the thread that ran it, and read only
+**Decision**: a `RunReport` that holds one outcome per resource and stage (download,
+insert; data-model.md) in a `ConcurrentHashMap` keyed by both, written once per attempt by the thread that ran it, and read only
 after the stream has finished. Tests run many failing resources in parallel at least 100
 times (SC-003).
 
@@ -164,8 +169,8 @@ is not atomic. `Files.createTempFile`: rejected already in #18 (it makes the fil
 
 ## R9. A UniProt mapping batch that fails silently
 
-**Today**: `submitQuery`, `jobFinished` and `getJobResults` run `curl -s` with
-`Runtime.exec` and never check its exit status or the HTTP status. An error answer to
+**Today**: `submitQuery` (`curl --request POST`), `jobFinished` and `getJobResults`
+(`curl -s`) run curl with `Runtime.exec` and never check its exit status or the HTTP status. An error answer to
 the results request is read as "no pairs" and the file is written as if complete, so
 the file is short with no error, which User Story 5 is meant to prevent.
 
@@ -177,6 +182,13 @@ curl call gets `--connect-timeout` and `--max-time` (R17). A live UniProt-mapped
 download is part of the checks before the change merges (quickstart §4). Any failed
 batch fails the whole download, so the previous file stays.
 
+**Batch retries** (decided 2026-12-26): a resource maps every accession, 100 per
+batch, and a retry of the resource redoes every batch, so one bad batch would cost a
+whole download. A failed batch (curl failure, job `ERROR`/`FAILED`/`ABORTED`, a
+results answer that does not parse, or the 5-minute limit) is therefore submitted
+again up to 3 times, after 10, 30 and 90 seconds, before the attempt fails. The
+waits are a list the retriever takes, so tests pass zeros.
+
 A results request that answers 200 with an error message, an HTML page or an empty
 body passes curl's `--fail` and matches no pairs today, so that batch silently adds
 nothing. The results answer is therefore parsed with org.json: it must be a JSON
@@ -185,6 +197,7 @@ accessions UniProt could not map, are normal (an accession with no entry in the
 target database) and are logged with their count, not treated as a failure; #31 asked
 to fail on them only "for a reason other than no mapping", and UniProt gives no other
 reason there.
+
 Replacing curl with `HttpURLConnection` was considered and left out: it changes more
 than this feature needs. The curl command line carries no credentials.
 
@@ -223,10 +236,12 @@ be added without it.
 Values are set at about half of each resource's current pair count, rounded down to two
 significant figures (12,345 pairs → 6,100). To measure the counts, a small command,
 `org.reactome.tools.IdentifierPairCounter`, runs each resource's processor on the files
-already downloaded and prints the pair counts without inserting. It is run once on the
-release server (it needs the downloaded files and, for COSMIC and the UniProt-derived
-resources, read access to the graph database) and its output is pasted in the pull
-request that sets the values.
+already downloaded and prints the pair counts without inserting. The download job
+deletes its files after archiving them, so the counter is run once on the release
+server on the previous release's archived downloads (the tarball
+`Jenkinsfile-Insertion` unpacks), against that release's graph database (COSMIC and
+the UniProt-derived processors read it), and its output is pasted in the pull request
+that sets the values.
 
 Two limits:
 - **ZINC**: processing a ZINC file queries ZINC15 listings over the network
@@ -260,7 +275,7 @@ appears.
 
 ## R13. COSMIC primary gene name (User Story 4)
 
-**Today**: `COSMICFileProcessor` (lines 44–48) collects every gene name of every human
+**Today**: `COSMICFileProcessor` (lines 45–49) collects every gene name of every human
 ReferenceGeneProduct for an accession, flattened, and links each that is a COSMIC
 symbol.
 
@@ -272,7 +287,7 @@ checked against the current release's graph database with the queries in
 [quickstart.md](./quickstart.md) and reported in the pull request.
 
 The existing seam `mapUniProtIdentifiersToCosmicGeneNames` receives gene names already
-flattened per accession (`COSMICFileProcessor.java:44-48`), so tests through it could
+flattened per accession (`COSMICFileProcessor.java:45-49`), so tests through it could
 pass on the old code. The change adds a seam that receives each ReferenceGeneProduct's
 own ordered gene names (or mocks the graph session statically, as
 `MockGraphDatabaseSession` does), and the tests go through it.
@@ -310,16 +325,22 @@ run exit 1, so the download job fails before its review and archive stages, and 
 insertion job refuses to start: the release waits until the failure is fixed and the
 downloads run again (fresh files are skipped, so a rerun only fetches what failed).
 In the insertion job, a refused or failed resource fails its step and stops the job;
-recovery is restoring that resource's backup and resuming. FR-008, FR-023 and FR-024
+recovery is below. FR-008, FR-023 and FR-024
 still apply within one run (a manual `-d -i`).
 
-**Consequences** (accepted by the user after the second review of #44):
+**Consequences** (decided by the user after the second and third reviews of #44):
 
-- The 8 ZINC15 resources (#38) fail every download, so the first release after User
-  Story 2 merges stops at the download job. They are removed from
-  `identifier-resources.json` in a code pull request (the Jenkinsfiles are not
-  changing), or #38 is fixed, before that release can go on. The User Story 2 pull
-  request warns the release team.
+- The 8 ZINC15 resources (#38) fail every download, so from User Story 2 on they
+  would stop the release at the download job. Until #38 is resolved, the release team
+  downloads the two ZINC15 files by hand (`zinc_uniprot_ortholog.txt` for ZincTarget,
+  `zinc_uniprot_ortholog.csv` for the other 7) and puts them in the download job's
+  download directory before each download run; the job deletes that directory after
+  archiving (`Jenkinsfile-Downloads:105-108`), so this is done every release. A file
+  under 3 whole days old that passes ZINC's format check
+  (`ZincBasicFileRetriever.shouldDownloadFile`) is not fetched. At insertion, 6 of the 8
+  (those using `ZincFileProcessorHelper`) still check each ZINC15 listing over the
+  network and fail behind the CAPTCHA (`ZincFileProcessorHelper.java:281-284`), as they
+  do today; they are skipped (below). The procedure goes in the README (T020).
 - ComplexPortal SARS (#45) fails at insertion, not download, and stops the insertion
   job already today; this feature does not change that.
 - **Recovery in Jenkins**: a resumed insertion reuses `/tmp/add-links-downloads`
@@ -328,6 +349,14 @@ still apply within one run (a manual `-d -i`).
   failed resource's backup and resume from it.
 - **Recovery from a manual `-d -i` run**: there is no per-resource backup, so take a
   backup of the whole graph first and restore it whole after a failed insertion.
+- **A resource refused by the pair check, or that fails at insertion every time** (a
+  ZINC15 one, ComplexPortal SARS): restoring and resuming from it fails again. After
+  restoring its backup the release team either (a) skips it, resuming from the next
+  resource, and opens an issue: the default for a single resource; (b) lowers its
+  minimum in a reviewed pull request, if the resource genuinely shrank (the insertion
+  job builds the jar from the repository, `Jenkinsfile-Insertion:82`); or (c) runs the
+  downloads again, if the file was bad, then deletes `/tmp/add-links-downloads` and
+  resumes.
 
 **Alternatives**: a failed-resources list archived by the download job, which `-i`
 would refuse, with the download job marked unstable; or a separate spec for the
@@ -380,7 +409,9 @@ An uncaught exception from `main` also exits 1, the same as "a resource failed".
 1 for resource failures and 2 for usage errors (contracts/cli.md). `RunCommand` never
 sees such an exception, so the test cannot be in `RunCommandTest`: `Main` gets a small
 `static int exitStatusFor(Callable<Integer> run)` that returns the run's status, or 3
-after logging an exception, and `MainTest` tests it.
+after logging an exception, and `MainTest` tests it. Argument parsing (JCommander,
+`Main.java:51-54`) moves inside it too, and a `ParameterException` (an unknown
+option, say) returns 2, a usage error, instead of escaping as 1.
 
 ## R19. Waiting between attempts (FR-029)
 
@@ -389,7 +420,9 @@ is down for a minute, or rate-limits, fails all 4 attempts in seconds.
 
 **Decision** (the user's choice): after each round, the resources that failed wait
 before their next attempt: 1 minute before the second, 5 before the third, 15 before
-the fourth, about 21 minutes in all for a resource that always fails. Resources that
+the fourth: 21 minutes of waiting for a resource that always fails, on top of three
+more attempts of the slowest failing one (for a UniProt-mapped resource, its whole
+download; R9's batch retries make that rarer). Resources that
 succeeded do not wait, and the wait is logged with the resources it is for. The
 waits are a list `RunCommand` takes as an argument (production passes 1, 5, 15
 minutes), so tests pass zeros and stay fast, and a test checks the production list.
