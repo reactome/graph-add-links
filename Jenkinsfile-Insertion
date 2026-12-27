@@ -44,19 +44,15 @@ pipeline{
 		}
 
 		// Copies from S3 the files the AddLinks-Download job uploaded into the workspace's "downloads" folder,
-		// the downloadDirectory the 'Config' file gives the jar, keeping only the files its last run listed.
+		// the downloadDirectory the 'Config' file gives the jar, keeping only the files its last run listed:
+		// those in its own "downloads" folder when it made the listing.
 		// Runs before any graph backup, so a problem here changes nothing.
 		stage('Setup: Download AddLinks files from S3 bucket'){
 			steps{
 				script{
 					withCredentials([file(credentialsId: 'Config', variable: 'ConfigFile')]){
-						// The credential is expanded by the shell, not Groovy, and grep prints nothing.
-						def configStatus = sh(
-							script: "grep -Eq '^[[:space:]]*downloadDirectory[[:space:]]*[=:][[:space:]]*${addlinksFolder}/?[[:space:]]*\$' \"\$ConfigFile\"",
-							returnStatus: true
-						)
-						if (configStatus != 0) {
-							error("The 'Config' credential's downloadDirectory is not ${addlinksFolder}, where this job puts the downloads")
+						if (!configDownloadDirectoryIs(addlinksFolder)) {
+							error("The 'Config' credential must set downloadDirectory once, to ${addlinksFolder}, where this job puts the downloads")
 						}
 					}
 
@@ -76,8 +72,11 @@ pipeline{
 					sh "aws s3 --no-progress cp --recursive --exclude ${downloadsListing} ${s3Downloads} ${addlinksFolder}/"
 
 					// The upload to S3 never deletes, so the folder can also hold files from earlier download runs
-					// of this release, such as the last good file of a resource whose download then failed.
-					// Only the files the last run listed are kept, and each must be there with its listed size.
+					// of this release that the last run no longer had. Only the files the last run listed are kept,
+					// and each must be there with its listed size. Sizes do not prove a file's content: the download
+					// job uploads the listing only after all the files, so a listing in S3 means its upload finished.
+					// A file the download job's own "downloads" folder kept from an earlier, failed build is listed,
+					// and so inserted, like any other.
 					def matched = downloadsMatchListing(addlinksFolder, downloadsListing)
 					sh "rm -f ${downloadsListing}"
 					if (!matched) {
@@ -306,15 +305,23 @@ def downloadsMatchListing(folder, listing) {
 	def status
 	withEnv(["ADDLINKS_FOLDER=${folder}", "ADDLINKS_LISTING=${listing}"]) {
 		status = sh(returnStatus: true, script: '''
+			set +x
 			set -eu
+			cr=$(printf '\\r')
 			expected=$(mktemp)
 			trap 'rm -f "$expected"' EXIT
 			problems=0
 			count=0
 			while IFS= read -r line || [ -n "$line" ]; do
 				[ -n "$line" ] || continue
+				case "$line" in
+					*"$cr"*) echo "Line ends in a carriage return in $ADDLINKS_LISTING: $line"; problems=1; continue ;;
+				esac
 				size=${line%% *}
 				path=${line#* }
+				case "$size" in
+					''|*[!0-9]*) echo "Not a '<size> downloads/<path>' line in $ADDLINKS_LISTING: $line"; problems=1; continue ;;
+				esac
 				case "$path" in
 					downloads/*) ;;
 					*) echo "Not under downloads/ in $ADDLINKS_LISTING: $path"; problems=1; continue ;;
@@ -350,11 +357,27 @@ def downloadsMatchListing(folder, listing) {
 }
 
 // The S3 folder of all releases, shared with Jenkinsfile-Downloads, which uploads what this job reads.
-// Anything but an s3:// address fails the build, as in Jenkinsfile-Downloads.
+// Anything but an s3:// address fails the build, as in Jenkinsfile-Downloads. A trailing "/" is dropped.
 def s3ReleaseDirectory() {
 	def directory = env.S3_RELEASE_DIRECTORY_URL
 	if (!directory?.startsWith("s3://")) {
 		error("S3_RELEASE_DIRECTORY_URL must be an s3:// address, not '${directory}'")
 	}
-	return directory
+	return directory.replaceAll('/+$', '')
+}
+
+// Whether the config file in $ConfigFile (inside withCredentials) sets downloadDirectory exactly once, to the
+// given folder, with or without a trailing "/". Java's Properties keeps trailing spaces in a value and takes
+// the last of repeated keys, so neither is accepted. Prints nothing from the file.
+def configDownloadDirectoryIs(folder) {
+	def status
+	withEnv(["ADDLINKS_FOLDER=${folder}"]) {
+		status = sh(returnStatus: true, script: '''
+			set +x
+			definitions=$(tr -d '\\r' < "$ConfigFile" | grep -Ec '^[[:space:]]*downloadDirectory([[:space:]]|[=:])' || true)
+			[ "$definitions" = 1 ] || exit 1
+			tr -d '\\r' < "$ConfigFile" | grep -Eq "^[[:space:]]*downloadDirectory[[:space:]]*[=:][[:space:]]*$ADDLINKS_FOLDER/?\\$"
+		''')
+	}
+	return status == 0
 }
