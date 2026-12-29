@@ -88,3 +88,9 @@
   FR-034, FR-035); a skipped resource restored only after the insertion job has
   succeeded or been finished, including any resume; SC-010 covers FR-035. The
   decision is the user's, under Clarifications. Re-checked: 16/16.
+- 2026-12-29: after the ninth, agent review of #44 (stop rule: only HIGH fixed here):
+  FR-035 no longer allows a carry-over from a release without `downloaded.txt`, and the
+  check by hand is removed; for the next release, ZincTarget and ZincSubstances are
+  skipped unless ZINC gives automated access. The decision is the user's, under
+  Clarifications. MEDIUM and LOW findings are recorded in T074, T080 and T082.
+  Re-checked: 16/16.

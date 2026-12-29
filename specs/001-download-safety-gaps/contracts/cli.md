@@ -88,8 +88,8 @@ list after it is exactly what `-l` prints.)
     FR-035 (T081) have merged (before that, skip it): carry the file over from the
     previous release, if that release's `files_and_sizes.txt` names it with the same
     size, its `carried_over.txt` does not name it (never two releases in a row), its
-    `downloaded.txt` names it with the same SHA-256 (for a previous release without
-    one, check its download build log and the release before it by hand), and it
+    `downloaded.txt` names it with the same SHA-256 (a release without one cannot be
+    carried over from), and it
     passes the pair counter once User Story 6 has one. Copy it into the download job's
     `downloads` folder, add `<path> <release> <sha256>` (tab-separated) to
     `downloads/carried_over.txt`, and run the job again. The verifier checks the line
@@ -187,8 +187,8 @@ java -jar graph-add-links-verifier-jar-with-dependencies.jar \
     `--previous_downloaded` does not name with the same SHA-256 ("CARRIED OVER", with
     the reason); or the previous listing names `carried_over.txt` or `downloaded.txt`
     (as `downloads/<name>` or `./<name>`) and the matching option was not given
-    (FR-035). With no previous `downloaded.txt`, it prints "CARRIED OVER: not proven
-    downloaded by release R; check by hand" and does not fail on that alone.
+    (FR-035). With no previous `downloaded.txt` at all, every carried-over file fails
+    ("not recorded as downloaded by release R").
 - A listing line names a file as `downloads/<path>` (as the download job writes it) or
   `./<path>`, and is compared with `<path>` under `--download_directory`. A file no line
   names, one listed at 0 bytes, `carried_over.txt` and `downloaded.txt` are not

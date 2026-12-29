@@ -175,7 +175,15 @@ From the eighth adversarial review of #44 (agent, on 78d81fe):
   first carry-over after this feature, when the previous release has no record, is
   checked by hand from its build log and the release before it. (A list of fresh files
   was considered and not chosen: a rerun within a release makes a file it really
-  downloaded look fresh.)
+  downloaded look fresh.) *(Changed by the ninth review, below: no check by hand.)*
+
+From the ninth adversarial review of #44 (agent, on fac1e59):
+
+- Q: Nothing in the logs tells a download from a skipped or hand-placed file, so the
+  check by hand for a release without `downloaded.txt` cannot be done. What then? → A:
+  No carry-over from a release without `downloaded.txt`: the verifier fails. For the
+  next release, ZincTarget and ZincSubstances are skipped unless ZINC gives automated
+  access.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -648,14 +656,13 @@ and that a file allowed a larger decrease by name passes while the others keep 1
   other than the one before `-r`; names a file the previous listing does not name, or
   lists at 0 bytes, or whose size is not exactly its size in the previous listing, or
   whose SHA-256 differs from the line; names a file that the previous release's
-  `carried_over.txt` also names (never two releases in a row); or, when the previous
-  release has a `downloaded.txt` (FR-036), names a file that it does not name with the
-  same SHA-256 (the previous release did not download those bytes itself). When the
-  previous listing names `carried_over.txt` or `downloaded.txt` (as `downloads/<name>`
-  or `./<name>`), the verifier MUST be given that file and MUST fail without it. When
-  the previous release has no `downloaded.txt` (it ran before FR-036), the verifier
-  MUST print that this rule was not checked, so the release manager checks it by hand
-  (Assumptions, "A download that keeps failing").
+  `carried_over.txt` also names (never two releases in a row); or names a file the
+  previous release's `downloaded.txt` (FR-036) does not name with the same SHA-256,
+  including when the previous release has no `downloaded.txt` (it ran before FR-036):
+  a file can be carried over only from a release that recorded downloading those
+  bytes. When the previous listing names `carried_over.txt` or `downloaded.txt` (as
+  `downloads/<name>` or `./<name>`), the verifier MUST be given that file and MUST fail
+  without it.
 - **FR-036**: The download step MUST append to `downloaded.txt` at the top of the
   download directory a line for each file it downloads (its path, SHA-256 and the time,
   in UTC), keeping earlier lines, so the record survives reruns of the download job
@@ -803,13 +810,14 @@ and that a file allowed a larger decrease by name passes while the others keep 1
   - ZincTarget and ZincSubstances stay. The release team has asked ZINC for a way to
     download their files (`zinc_uniprot_ortholog.txt`, `zinc_uniprot_ortholog.csv`)
     without the CAPTCHA, such as an API key or an FTP server. If there is none by the
-    next release, the release carries their files over under the rules in "A download
-    that keeps failing" (below), which needs the previous release to have downloaded
-    them itself and User Story 2, FR-034 and FR-035 to have merged; failing that, as a last resort, it skips the two resources by removing
-    them from `identifier-resources.json` in a reviewed pull request for that release;
-  - whether the previous release's S3 folder has usable files is checked once before
-    the next release (T022), and the two resources' minimums are set from the files the
-    release uses (User Story 6).
+    next release, the release skips the two resources, removing them from
+    `identifier-resources.json` in a reviewed pull request for that release (T022):
+    the previous release ran before FR-036, so it has no record that it downloaded
+    them, and they cannot be carried over (decided after the ninth review). A later
+    release can carry over files that a release with FR-036 recorded, under the rules
+    in "A download that keeps failing" (below);
+  - the two resources' minimums are set from the files the release uses (User Story
+    6).
 - **A download that keeps failing** (decided 2026-12-28, from finding H2 of a review of
   #44; made explicit after the sixth review): when a resource's download fails in the
   Jenkins download job, the release manager reads the reason in the log (in the run's
@@ -829,11 +837,8 @@ and that a file allowed a larger decrease by name passes while the others keep 1
       any, does not name it): never two releases in a row;
     - the previous release downloaded it itself: its `downloaded.txt` (FR-036) names
       it with the same SHA-256. A release from before FR-036 has no such record, and
-      before this feature a file could be put in place silently, so for that first
-      carry-over the release manager checks by hand that the previous release's
-      download build log shows the resource downloaded, and compares the file with the
-      release before it (identical is a reason to look closer, not a verdict), and
-      records what was found;
+      nothing in its logs tells a download from a file put in place by hand, so no
+      file is carried over from it (decided after the ninth review);
     - it passes the resource's checks: once User Story 6's counter exists, it maps at
       least the resource's minimum (`IdentifierPairCounter`); before that, the
       resource's own processing at insertion is the only check, and the release notes

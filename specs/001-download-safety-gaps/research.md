@@ -435,11 +435,14 @@ still apply within one run (a manual `-d -i`).
     the archive stage), and the verifier requires the previous release's
     `downloaded.txt` to name a carried-over file with the same SHA-256 (FR-035). A
     list of fresh files was rejected: a rerun within a release makes a file it really
-    downloaded look fresh. A release before FR-036 has no record; for that first
-    carry-over the verifier says so, and the release manager checks the previous
-    release's download build log (S3 times do not help: every successful build copies
-    every file to S3 again, `Jenkinsfile-Downloads:109`) and compares the file with
-    the release before it.
+    downloaded look fresh. A release before FR-036 has no record, and nothing else can
+    stand for one (ninth review, checked in the code): `Main` logs "Downloading X"
+    and "Completed XFileRetriever" whether the file was downloaded or skipped
+    (`Main.java:135-163`), `SingleRetriever.downloadFileIfNeeded` and the retrievers
+    log nothing about it, and S3 times are reset by every successful build's upload.
+    So no file is carried over from such a release (the user's decision): for the
+    next release, ZincTarget and ZincSubstances are skipped unless ZINC gives
+    automated access.
   - **Not before User Story 2** (seventh review): today `Main` logs a failed download
     and exits 0 (`Main.java:136-152`, `:85`), so a carried-over file whose SHA-256
     differs, or a file copied in without a line, would pass unseen. Carry-over is used

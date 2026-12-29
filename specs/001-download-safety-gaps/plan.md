@@ -23,8 +23,8 @@ The approach, from [research.md](./research.md):
   The ZINC15 resources (#38) fail every download, so until #38 is fixed the 6 that
   also check listings at insertion are removed, in a pull request before the next
   release; for the other 2 the release team has asked ZINC for automated access, and
-  otherwise carries the previous release's files over (FR-034) or, as a last resort,
-  skips them (R15, the user's choice).
+  otherwise skips them for the next release: the previous release has no record that
+  it downloaded them, so they cannot be carried over (FR-035; R15, the user's choice).
 - **The shared download** (User Story 1) refuses any status but 200, including a
   redirect the JDK did not follow, and any HTML answer unless the resource expects
   HTML, which also catches a login page behind a followed redirect (R1, the user's
@@ -186,8 +186,8 @@ Each pull request ticks its tasks in `tasks.md` with its number, passes `mvn tes
 gets the adversarial review in CLAUDE.md.
 
 0. **ZINC15** (#38): remove the 6 resources that check listings, in a small pull
-   request reverted when #38 is fixed; unless ZINC gives automated access, check
-   whether the other 2 can be carried over (T022); and the download record (T082).
+   request reverted when #38 is fixed; unless ZINC gives automated access, skip the
+   other 2 for the next release (T022); and the download record (T082).
    Before the next release: their missing files already stop it. Carry-over itself
    (T077, T078) comes after US2 (1), US7 (0b, whose T081 brings the record parser) and
    the constitution amendment (T079): before US2 a failed download still exits 0, so a
@@ -251,7 +251,7 @@ themselves are in the spec's Clarifications and in the documents above.
 | #33 Pharos paging truncation | Not covered | No |
 | #34 retry loop: lost failures, attempt count, no backoff, typos retried | US2 (R4 race, FR-010 count, FR-029 waits), US3 (typos refused) | Yes |
 | #35 COSMIC signed URL in messages | Already fixed by #20; SafeMessages guards the summary | Yes, citing #20 |
-| #38 ZINC15 behind a CAPTCHA | Not fixed here: the 6 resources that check listings are removed until it is; for the other 2, ZINC has been asked for automated access, failing which the release carries the previous release's files over or skips them (R15) | No: stays open; T008 and T070 comment |
+| #38 ZINC15 behind a CAPTCHA | Not fixed here: the 6 resources that check listings are removed until it is; for the other 2, ZINC has been asked for automated access, failing which the next release skips them (R15) | No: stays open; T008 and T070 comment |
 | #42 one failed insertion stops the rest | FR-024, within one run only | No: the Jenkins insertion job still stops at a failed resource (R15); stays open, with a comment on what was done |
 
 ## Complexity Tracking

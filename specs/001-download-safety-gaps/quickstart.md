@@ -103,62 +103,13 @@ gap before using it. Paste the output into the pull request that sets
 `minimumIdentifierPairs`, and set each to about half, rounded down to two significant
 figures.
 
-### ZINC15 carry-over (before the next release, unless ZINC gives automated access)
+### ZINC15 for the next release (unless ZINC gives automated access)
 
-Once, for real (T022). Only the previous release, `<N-1>`, counts: a file is never
-carried over from an older one, nor two releases in a row (spec, Assumptions, "A
-download that keeps failing"). On the release server, in a new scratch directory
-(never the download job's workspace), with `<N-1>` and `<N-2>` filled in:
-
-```bash
-mkdir zinc-check && cd zinc-check
-bash -eu <<'EOF'
-shopt -s nullglob
-base=s3://reactome/private/releases
-folder=$base/<N-1>/add_links/downloads/data
-older=$base/<N-2>/add_links/downloads/data
-mkdir -p downloads older
-aws s3 cp "$folder/files_and_sizes.txt" listed.txt
-grep -E ' downloads/zinc_uniprot_ortholog\.(txt|csv)$' listed.txt || echo "NOT LISTED in <N-1>"
-for name in carried_over.txt downloaded.txt; do
-  if grep -qE " (downloads|\.)/$name\$" listed.txt; then
-    aws s3 cp "$folder/$name" "previous_$name"
-    grep zinc_uniprot_ortholog "previous_$name" || echo "neither named in $name"
-  else
-    echo "<N-1> lists no $name"
-  fi
-done
-for f in zinc_uniprot_ortholog.txt zinc_uniprot_ortholog.csv; do
-  aws s3 cp "$folder/$f" "downloads/$f"
-  if aws s3 ls "$older/$f" >/dev/null; then
-    aws s3 cp "$older/$f" "older/$f"
-  else
-    echo "no <N-2> copy of $f"
-  fi
-done
-stat --printf='%s %n\n' downloads/*
-sha256sum downloads/* older/*
-EOF
-```
-
-Expected: both files are listed and their sizes match the listing; if `<N-1>` lists a
-`carried_over.txt`, it names neither file (one it does not list is a leftover from an
-earlier build and is ignored); if it lists a `downloaded.txt`, it names both with these
-SHA-256s. `<N-1>` ran before FR-036, so it most likely has no `downloaded.txt`, and
-whether it really downloaded the files is checked by hand: its download build's
-console log must show ZincTarget and ZincSubstances downloaded (not skipped as fresh,
-not failed). S3 times do not help: the download job copies every file to S3 again on
-each successful build. Compare the SHA-256s with `<N-2>`'s: ZINC15 is frozen, so
-identical files are expected and are a reason to read the log closely, not a verdict.
-Run `ZincFileFormat.checkFile` on both files (a small scratch test that calls it, not
-committed), so a saved CAPTCHA page does not qualify. Once User Story 6 has merged,
-run the pair counter on them too. Record in the pull request the sizes, row counts,
-SHA-256s and what the build log showed. If they qualify, and User Story 2, FR-034
-(T078) and FR-035 (T081) have merged, the release carries them over through
-`downloads/carried_over.txt` (T077, T078; contracts/cli.md, "Download step"), which the
-summary lists under "Carried over (not downloaded)". If not, the release skips the two
-resources (spec, Assumptions, "ZINC15"). Do not touch the files to make them look
-fresh. Delete the scratch directory afterwards.
+Nothing to measure. The previous release ran before FR-036, so it has no
+`downloaded.txt` and its ZINC15 files cannot be carried over (spec, Assumptions,
+"ZINC15"): unless ZINC gives automated access, the release skips ZincTarget and
+ZincSubstances (T022). From a release that recorded its downloads, carry-over follows
+the README (T077).
 
 ### Verifier sizes (before the User Story 7 change merges)
 
