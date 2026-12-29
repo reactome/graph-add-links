@@ -16,12 +16,12 @@ broken file to be used. A resource that cannot be refreshed is reported, not
 silently carried over. The one exception is an explicit carry-over: when a resource
 cannot be refreshed for a release, the release manager may reuse the file the previous
 release downloaded and listed, never two releases in a row, provided that, with it in
-place, the resource maps at least the minimum number of identifier pairs set for it and passes the
-checks its processing makes; the run shows it as carried over, never as fresh, and
-the carry-over is recorded beside the release's downloads and in its release notes.
-*Not yet possible:* until spec 001's failure reporting (User Story 2), carry-over
-record (FR-034, FR-035) and per-resource minimum (User Story 6a) are in place, a resource that cannot be refreshed
-is skipped, not carried over.
+place, the resource maps at least the minimum number of identifier pairs set for it
+and passes the checks its processing makes; the run shows it as carried over, never
+as fresh, and the carry-over is recorded beside the release's downloads and in its
+release notes. *Not yet possible:* until spec 001's failure reporting (User Story 2),
+carry-over record (FR-034, FR-035) and per-resource minimum (User Story 6a) are in
+place, a resource that cannot be refreshed is skipped, not carried over.
 *Not yet true everywhere:* the shared `BasicFileRetriever`
 checks no status or content type, so an error page served with a 200 would be saved.
 Only some retrievers (Pharos, BioMart) check the HTTP status, and HGNC's processor
