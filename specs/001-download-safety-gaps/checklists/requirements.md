@@ -67,3 +67,11 @@
   access, with old files or skipping as the fallback; and (finding H2) the procedure for
   a download that keeps failing at release time added as an assumption and edge case.
   The decisions are the user's, under Clarifications. Re-checked: 16/16.
+- 2026-12-28: after the sixth, agent review of #44: FR-031 (an empty file fails),
+  FR-032 (integer test, per-file allowances) and FR-033 (the listing only from a
+  required option) amended, FR-034 (carried-over files) added; the procedure for a
+  download that keeps failing narrowed to carrying over the previous release's file,
+  once, recorded in `carried_over.txt`, which needs constitution 1.0.0 (principle I's
+  exception, its own pull request); the ZINC15 assumption follows it; User Story 3's
+  "today" corrected. The decisions are the user's, under Clarifications.
+  Re-checked: 16/16.

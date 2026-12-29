@@ -23,8 +23,8 @@ The approach, from [research.md](./research.md):
   The ZINC15 resources (#38) fail every download, so until #38 is fixed the 6 that
   also check listings at insertion are removed, in a pull request before the next
   release; for the other 2 the release team has asked ZINC for automated access, and
-  otherwise uses the old files or, as a last resort, skips them (R15, the user's
-  choice).
+  otherwise carries the previous release's files over (FR-034) or, as a last resort,
+  skips them (R15, the user's choice).
 - **The shared download** (User Story 1) refuses any status but 200, including a
   redirect the JDK did not follow, and any HTML answer unless the resource expects
   HTML, which also catches a login page behind a followed redirect (R1, the user's
@@ -42,9 +42,15 @@ The approach, from [research.md](./research.md):
   `identifier-resources.json`.
 - **COSMIC** (User Story 4) matches each protein's first gene name only.
 - **The download verifier** (User Story 7), which Jenkins runs after every download,
-  fails on a missing file, as today, and on a file more than 10% smaller than the same
-  file in the previous release (a percentage the download job can change), matching
-  files by their path in the listing. Today its size check never matches a file (R20).
+  fails on a missing or empty file, as today for a missing one, and on a file more than
+  10% smaller than the same file in the previous release (unless the download job
+  allows that one file a larger decrease), matching files by their path in the listing,
+  which it now takes only from a required option. Today its size check never matches
+  a file (R20).
+- **Carry-over** (spec FR-034): when a download keeps failing, the release manager may
+  carry the previous release's file over, once, through `downloads/carried_over.txt`,
+  which `SingleRetriever` honours; the run lists it as carried over, never as fresh.
+  This needs constitution 1.0.0 (principle I's exception), in its own pull request.
 
 ## Technical Context
 
@@ -85,7 +91,7 @@ The constitution is version 0.1.0 (draft).
 
 | Principle | Check | Before research | After design |
 |---|---|---|---|
-| I. A wrong link is worse than a missing one | Error pages, cut-short bodies, partial files and files that map too little are refused; a resource that could not be refreshed is reported and not inserted in that run. | Pass (it is the feature's goal) | Pass, with stated limits: <ul><li>a body ended only by closing the connection can't be detected (R2), and an error answer that is neither HTML nor empty is caught only by the minimum pair count (US6), which notices only a loss of more than about half the pairs;</li><li>the principle's "type" check is now made for the shared download (HTML refused), but per-resource column checks stay partial;</li><li>Guide to Pharmacology and ZINC delete their old file before downloading (R3), deliberately.</li></ul> |
+| I. A wrong link is worse than a missing one | Error pages, cut-short bodies, partial files and files that map too little are refused; a resource that could not be refreshed is reported and not inserted in that run. | Pass (it is the feature's goal) | Pass, with stated limits: <ul><li>a body ended only by closing the connection can't be detected (R2), and an error answer that is neither HTML nor empty is caught only by the minimum pair count (US6), which notices only a loss of more than about half the pairs;</li><li>the principle's "type" check is now made for the shared download (HTML refused), but per-resource column checks stay partial;</li><li>Guide to Pharmacology and ZINC delete their old file before downloading (R3), deliberately;</li><li>a carried-over file (FR-034) is the explicit exception principle I gains in constitution 1.0.0, which must merge first: recorded, checked by SHA-256, never two releases in a row, never shown as fresh.</li></ul> |
 | II. Each resource stands on its own | Shared code changes (`transferResponseBody` check, `writeLocalFile` move, central pair check) affect every resource, and this plan says so and tests the shared path. Failures are recorded per resource; one resource's failure no longer stops the others' insertion. Parallel downloads write the report safely (R4); same-file locking is unchanged. | Pass | Pass |
 | III. Tests prove the change | Every story has unit tests with fakes or a local server ([quickstart.md](./quickstart.md) §1), each seen to fail without its change; live checks are listed in §4. | Pass | Pass |
 | IV. Credentials stay out of the repository | New messages give host and path only; `SafeMessages.describe` strips query strings and user info from every reason in the summary; an existing message that printed a full (possibly signed) URL is fixed (R12). | Pass | Pass |
@@ -122,7 +128,7 @@ run/ResourceFactory.java                   # new: finds a resource's retriever, 
 run/RunReport.java                         # new: per-resource outcomes (thread-safe), summary, exit status
 run/ResourceNames.java                     # new: validate -r names, case-only suggestion (US3)
 run/IdentifierPairCheck.java               # new: count pairs, compare with minimum (US6)
-retrievers/SingleRetriever.java            # gains writeLocalFile + LocalFileWriter, stale .part cleanup (US5)
+retrievers/SingleRetriever.java            # gains writeLocalFile + LocalFileWriter, stale .part cleanup (US5); honours carried_over.txt (FR-034)
 retrievers/BasicFileRetriever.java         # private checkFileResponse (status, HTML) in transferResponseBody (US1); helper moved up
 retrievers/UniProtMapperRetriever.java     # one writeLocalFile; curl --fail, timeouts, exit status, job ERROR/FAILED/ABORTED, results parsed (US5)
 retrievers/SelfReferringUniProtRetriever.java  # one writeLocalFile, no append (US5)
@@ -140,9 +146,10 @@ tools/IdentifierPairCounter.java           # new: print pair counts per resource
 src/main/resources/identifier-resources.json   # without the 6 listing-checking ZINC15 resources (before the next release); minimumIdentifierPairs per resource (US6)
 resource/pharmacodb/PharmacoDBFileRetriever.java   # package-private constructor taking the downloadables, for its test (US2)
 resource/flybase/FlyBaseFileRetriever.java   # package-private constructor taking the Downloadable, for its tests (US1, used by US5)
-verifier/Verifier.java, verifier/TooSmallFile.java   # --max_decrease_percent, files matched by path, bad listings fail (US7, R20)
-Jenkinsfile-Downloads                      # MAX_DECREASE_PERCENT parameter passed to the verifier (US7)
-README.md                                  # exit status, -r checking, minimums, the verifier, ZINC15 old files, the resource list
+verifier/Verifier.java, verifier/TooSmallFile.java   # --previous_listing, --allow_decrease, exitStatusFor, files matched by path, bad listings fail (US7, R20)
+verifier/Utils.java                        # S3 listing fallback removed (US7)
+Jenkinsfile-Downloads                      # previous listing as previous_files_and_sizes.txt, ALLOWED_DECREASES parameter (US7)
+README.md                                  # exit status, -r checking, minimums, the verifier, carry-over, the resource list
 
 src/test/java/org/reactome/
 ├── MainTest.java                                      # new: exit status 3, and 2 for a bad option (R18)
@@ -153,13 +160,14 @@ src/test/java/org/reactome/
 ├── run/MinimumIdentifierPairsConfigurationTest.java   # new: every resource has a valid minimum
 ├── retrievers/BasicFileRetrieverResponseTest.java     # new: statuses, redirect, HTML; TruncatedChunkedResponseTest.java: cut-short chunked body
 ├── retrievers/SingleRetrieverWriteTest.java           # new: stale .part clean-up, permissions
+├── retrievers/SingleRetrieverCarriedOverTest.java     # new: carried_over.txt (FR-034)
 ├── resource/flybase/, pharostargets/, pharosligands/ # timeout tests; FlyBase listing status
 ├── resource/pharmacodb/PharmacoDBFileRetrieverTest.java   # new: a real two-file retriever against a local server (US1)
 ├── utils/zinc/ZincRetrieverConfigurationTest.java     # changed: 2 ZINC15 resources, not 8
 ├── retrievers/UniProtMapperRetrieverTest.java, SelfReferringUniProtRetrieverTest.java   # new
 ├── utils/SafeMessagesTest.java                        # new
 ├── resource/cosmic/COSMICFileProcessorTest.java       # extended
-└── verifier/VerifierTest.java                         # new: missing, more than 10% smaller, matched by path, bad listings (US7)
+└── verifier/VerifierTest.java                         # new: missing, empty, more than 10% smaller, allowances, matched by path, bad listings, exit 2 (US7)
 ```
 
 **Structure Decision**: single Maven module, as today. The run logic moves out of
@@ -174,9 +182,10 @@ Each pull request ticks its tasks in `tasks.md` with its number, passes `mvn tes
 gets the adversarial review in CLAUDE.md.
 
 0. **ZINC15** (#38): remove the 6 resources that check listings, in a small pull
-   request reverted when #38 is fixed; and, unless ZINC gives automated access, try and
-   document the old-file route for the other 2 (T022). Before the next release: their
-   missing files already stop it.
+   request reverted when #38 is fixed; unless ZINC gives automated access, check
+   whether the other 2 can be carried over (T022); and carry-over itself (T077, T078),
+   after the constitution amendment (T079). Before the next release: their missing
+   files already stop it.
 0b. **US7, the download verifier.** Independent of the rest; before the next release.
    Needs the verifier-size run (quickstart §2) before merging, and #52 merged first
    for its `Jenkinsfile-Downloads` change.
@@ -225,46 +234,9 @@ which processors already refuse an empty map (R10), COSMIC's signed URL is alrea
 redacted (R12), Pharos does not use the shared download (R3), the freshness rule, and
 `-l`'s exact header (contracts/cli.md).
 
-## Changes made after the second review of #44
+## Changes made after the second, third and fourth reviews of #44
 
-A fresh review of the spec at `bec3cfb` (findings in #44's description). The user's two
-decisions: accept that the ZINC15 resources (#38) stop the release (R15), and wait
-between download attempts (FR-029, R19). Added: FR-029, FR-030 (UniProt results that
-do not parse, R9), R19, and tasks for both, for the FlyBase and Pharos timeouts, for
-shared files' configuration, and for exit status 3 in `Main`. Corrected: the
-ComplexPortal SARS (#45) failure is at insertion, not download; the FlyBase listing
-gets no HTML refusal (R3); the minimum pair count catches a cut-short body only when
-it lost more than about half its pairs (R2); recovery steps (R15); the freshness rule's
-wording; this table.
-
-## Changes made after the third review of #44
-
-A fresh review of the spec at `bbbf41c` (findings in #44's description). The user's
-decisions: download the ZINC15 files by hand until #38 is resolved (R15); retry a
-failed UniProt batch inside the download (R9, FR-030); record that the pair check does
-not see identifiers that match nothing in the graph, rewording SC-009, for spec 002;
-and document the recovery when a resource is refused at insertion (R15,
-contracts/cli.md). Also: the survey is now a download run of the US1 build
-(quickstart §2); the live checks no longer run the production Jenkins jobs, and step
-3 back-dates its file; how to show a test fails when its class is new (quickstart §1);
-the minimums are measured on the previous release's archive; exit 2 for a bad option;
-a message for a repeated `-r` name; FR-026 says what a read timeout bounds; the shared
-files are 15, already checked by an existing test (task dropped); the FlyBase test
-seam; outcomes keyed by resource and stage (R4); stale line numbers.
-
-## Changes made after the fourth review of #44
-
-A fresh review of the spec at `e1d9c04` (findings in #44's description). The user's
-decisions: remove the 6 ZINC15 resources that check listings until #38 is fixed,
-because the last of them in the insertion order could never be skipped; and
-`downloadDirectory` is `downloads`, while what makes the insertion job's tarball is
-not known (R15, a task before US2; answered on 2026-12-27, below). Also: safeguards for files put in place by hand
-(a live trial, recorded checksums, fresh downloads listed in the summary, measured
-minimums); minimums measured on a build with US5; UniProt waits measured by the clock
-with shorter request limits; US5 after US1; tests that pass on today's code marked as
-guards or given cases that fail today; recovery when the refused resource is last, and
-what lowering a minimum mid-release takes; `exitStatusFor` takes the arguments; the
-repeated-name message with unknown names; survey and live-check details.
+Recorded, finding by finding, in the spec's Clarifications and in #44's description.
 
 ## Change made on 2026-12-27
 
@@ -295,7 +267,8 @@ than before US2.
 From the same review (finding H2), the user decided what happens when a resource's
 download keeps failing at release time: after fixing a moved URL or waiting out a
 short outage, the release manager carries over the last good file from an earlier
-release, or skips the resource if no release has it, and records it (spec, Assumptions,
+release, or skips the resource if no release has it, and records it (narrowed by the
+sixth review, below) (spec, Assumptions,
 "A download that keeps failing"; T077 documents it in the README).
 
 Finding M1: recovery option (c) said to upload a good file to S3 by hand, which #52's
@@ -310,6 +283,21 @@ UniProt batch timing in R9 and R17; the parallel-work and MVP sections; R15's ZI
 line number). The periodic review and the CLAUDE.md sentence it made stale move to
 their own pull request, so this one changes only `specs/`.
 
+
+A sixth, agent review of #44, at `2b9c1ee`, checked these fixes. It found that the
+carry-over above would have shown an old file as fresh (a file the AWS CLI copies
+keeps its S3 time) and conflicts with constitution principle I. The user's
+decisions: keep carry-over and amend principle I in its own pull request
+(constitution 1.0.0, T079); carry over only the previous release's file, as it
+listed it, never two releases in a row, recorded in `downloads/carried_over.txt`
+(FR-034, T078); allow a larger decrease per file rather than for every file
+(`--allow_decrease`, `ALLOWED_DECREASES`); and require the previous listing as an
+option, removing the verifier's S3 fallback (FR-033). Also: the verifier fails on an
+empty file and uses integer arithmetic; it gains an `exitStatusFor` seam; a file
+that shrank is deleted and downloaded again; R18's signature; US3's text; and line
+numbers in `Jenkinsfile-Insertion` labelled as #52's. The review history before
+2026-12-27 is in #44's description.
+
 ## Open issues this feature covers
 
 | Issue | Covered by | Closed by this feature? |
@@ -322,7 +310,7 @@ their own pull request, so this one changes only `specs/`.
 | #33 Pharos paging truncation | Not covered | No |
 | #34 retry loop: lost failures, attempt count, no backoff, typos retried | US2 (R4 race, FR-010 count, FR-029 waits), US3 (typos refused) | Yes |
 | #35 COSMIC signed URL in messages | Already fixed by #20; SafeMessages guards the summary | Yes, citing #20 |
-| #38 ZINC15 behind a CAPTCHA | Not fixed here: the 6 resources that check listings are removed until it is; for the other 2, ZINC has been asked for automated access, failing which the release uses old files or skips them (R15) | No: stays open; T008 and T070 comment |
+| #38 ZINC15 behind a CAPTCHA | Not fixed here: the 6 resources that check listings are removed until it is; for the other 2, ZINC has been asked for automated access, failing which the release carries the previous release's files over or skips them (R15) | No: stays open; T008 and T070 comment |
 | #42 one failed insertion stops the rest | FR-024, within one run only | No: the Jenkins insertion job still stops at a failed resource (R15); stays open, with a comment on what was done |
 
 ## Complexity Tracking

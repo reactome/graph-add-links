@@ -259,7 +259,7 @@ value. The output is pasted in the pull request that sets the values.
 Two limits:
 - **ZINC**: the 6 ZINC15 resources that query listings while processing are removed
   until #38 is fixed (R15). ZincTarget and ZincSubstances are measured on the files the
-  release uses: from ZINC's automated access if it comes, or else the old files.
+  release uses: from ZINC's automated access if it comes, or else carried over.
 - **Several files**: the minimum is on a resource's total, so for EnsEMBLGene,
   EnsEMBLPeptide, EnsEMBLTranscript and OtherIdentifiers (a file per species), and for
   OMIM, CTDGene and PharmacoDB (two files each), one file or species mapping nothing can
@@ -353,21 +353,11 @@ still apply within one run (a manual `-d -i`).
   `identifier-resources.json` in a pull request that merges before the next release;
   their classes stay. ZincTarget and ZincSubstances stay (changed 2026-12-28, the
   user's decision): the release team has asked ZINC for automated access without the
-  CAPTCHA (an API key or an FTP server). If there is none by the next release, the
-  release uses the old files, the last good copies from an earlier release's S3
-  folder, put in the download job's `downloads` folder (the `downloadDirectory` in the
-  Jenkins `Config` credential) before the download run, or, as a last resort, skips the
-  two resources by removing them from `identifier-resources.json` in a reviewed pull
-  request for that release. The download job deletes its `downloads` folder after
-  archiving (`Jenkinsfile-Downloads:102-111`, after #52), so old files are put back
-  before each run. An old file whose copy is under 3 whole days old and passes ZINC's
-  format check (`ZincBasicFileRetriever.shouldDownloadFile`, which checks the first line
-  only) is not fetched, and counts as fresh; being the same file as before, it passes
-  the verifier. Because nothing else checks such a file, the old-file route is tried
-  once before the next release, each release that uses old files records the release
-  they came from and their size and SHA-256, the summary lists downloads skipped as
-  fresh (FR-006), and the two minimums are set from the files the release uses. The
-  procedure goes in the README (T022).
+  CAPTCHA (an API key or an FTP server). If there is none by the next release, their
+  files are carried over under the rules below, which needs the previous release to
+  have downloaded them itself; otherwise the two resources are skipped for that
+  release, in a reviewed pull request. Which applies is checked once before the next
+  release (T022), and the two minimums are set from the files the release uses.
 - **Where the insertion job reads its files** (the user's answer, 2026-12-27): the
   insertion job copied `addlinks-downloads-v<release>.tar.gz` from S3 and unpacked it
   into `/tmp/add-links-downloads`, but nothing creates that tarball: it is a holdover
@@ -396,20 +386,34 @@ still apply within one run (a manual `-d -i`).
   resumed insertion copies the downloads from S3 again, so it inserts what the
   download job last uploaded.
 - **A download that keeps failing** (decided 2026-12-28 by the user, from finding H2 of
-  a review of #44): the release manager, after fixing a moved URL or format in a
-  reviewed pull request, or waiting out a short outage, carries over the last good copy
-  of each failed file from the newest release's S3 folder that has it, and skips the
-  resource for that release only if none does; each carried-over or skipped resource
-  is recorded in the release notes (with, for a file, its release of origin, size and
-  SHA-256) and in an issue. The copy is fresh, so it is not fetched; being the same
-  file, it passes the verifier (R20) and the minimum pair count (R11). Checked: every
-  retriever reaches `SingleRetriever.downloadFileIfNeeded`, which checks freshness
-  before downloading (`SingleRetriever.java:29-40`), the BioMart ones behind EnsEMBL
-  and OtherIdentifiers included; ZINC and Guide to Pharmacology add a format check
-  (`ZincBasicFileRetriever.java:37-38`, `GuideToPharmacologyFileRetriever.java:72-73`)
-  and delete the old file only when they download. The full procedure is in the spec
-  (Assumptions, "A download that keeps failing") and contracts/cli.md.
-- **Recovery from a manual `-d -i` run**: there is no per-resource backup, so take a
+  a review of #44; made explicit after the sixth review): after fixing a moved URL or
+  format in a reviewed pull request, or waiting out a short outage, the release manager
+  carries the file over from the previous release if its `files_and_sizes.txt` names
+  it with the same size, the previous release did not carry it over itself, and it
+  passes the resource's checks (the pair counter, once User Story 6 has it); otherwise
+  skips the resource for that release. Each is recorded in the release notes and an
+  issue. Constitution I is amended to allow this (1.0.0, its own pull request).
+  - **Why not "a fresh copy"**: the first version of this procedure relied on the
+    copy being under 3 whole days old. It is not: the AWS CLI sets a downloaded file's
+    modification time to the S3 object's (`ProvideLastModifiedTimeSubscriber`,
+    `awscli/customizations/s3/utils.py:741-752`, checked in aws-cli 1.22.34), so the
+    copy looks as old as the upload, the run tries to download it again, and Guide to
+    Pharmacology deletes it first (`GuideToPharmacologyFileRetriever.java:80`). Nor
+    should a carried-over file pass as fresh (constitution I, as amended).
+  - **Decision**: a file named in `downloads/carried_over.txt` (its path, the release
+    it came from, its SHA-256; written by the release manager) is never downloaded,
+    whatever its age: `SingleRetriever.downloadFileIfNeeded`, which every retriever
+    reaches before its freshness check (`SingleRetriever.java:29-40`; the BioMart ones
+    behind EnsEMBL and OtherIdentifiers included), checks the file's SHA-256 against
+    the line and logs "carried over from release R" instead of downloading; a missing
+    file or a different SHA-256 fails the resource (FR-034). The run summary lists it
+    under "Carried over". `carried_over.txt` sits in `downloads`, so the download job's
+    listing names it and S3 keeps it with the release's files: the next release checks
+    it to refuse a second carry-over in a row.
+  - **What the verifier proves**: nothing, for such a file: it compares it with the
+    previous release's listing of the same file. The listing check, the "not twice in
+    a row" check and the pair counter are what stand for it.
+- **Recovery from a manual `-d -i` run**:- **Recovery from a manual `-d -i` run**: there is no per-resource backup, so take a
   backup of the whole graph first and restore it whole after a failed insertion.
 - **A resource refused by the pair check, or that fails at insertion every time**
   (ComplexPortal SARS): restoring and resuming from it fails again. After restoring its
@@ -417,12 +421,12 @@ still apply within one run (a manual `-d -i`).
   - (a) skips it, resuming from the next resource, and opens an issue: the default
     for a single resource. If it is the last resource, there is nothing to resume
     from: the job is finished by hand, archiving its `reports` and deleting its
-    `downloads` folder as the archive stage would (`Jenkinsfile-Insertion:220-227`),
+    `downloads` folder as the archive stage would (`Jenkinsfile-Insertion:220-227` as #52 leaves it),
     and deleting the last `graph.db.before.addlinks.<resource>.<release>` dump, which
     the job would have deleted. The build stays marked failed; nothing found
     downstream reads it;
   - (b) lowers its minimum in a pull request, if the resource genuinely shrank. The
-    insertion job builds the jar from the repository (`Jenkinsfile-Insertion:111`), so
+    insertion job builds the jar from the repository (`Jenkinsfile-Insertion:111` as #52 leaves it), so
     the release then takes everything else merged by then; the pull request gets the
     full CLAUDE.md review while the release waits;
   - (c) gets a good file through the download job (decided 2026-12-28 by the user, from
@@ -434,16 +438,33 @@ still apply within one run (a manual `-d -i`).
     workspace:
     1. a finished download job deleted its `downloads` folder, so a rerun would fetch
        every resource again (hours, for the UniProt files). Copy back from this
-       release's S3 folder only the files its `files_and_sizes.txt` lists, not leftovers
-       from earlier runs (`while read -r size path; do aws s3 cp
-       "<folder>/${path#downloads/}" "$path"; done < files_and_sizes.txt`). The copies
-       are fresh, so the rerun does not fetch them;
-    2. delete the refused resource's files, then either put a good file in their place
-       (one carried over from an earlier release, as in "A download that keeps
-       failing", or one obtained some other way, recorded the same way) or leave them
-       out so the rerun fetches them, if the source has been fixed;
+       release's S3 folder only the files its listing names, not leftovers from earlier
+       runs, failing on any error, and `touch` each: the AWS CLI gives a copy the S3
+       object's time, which may be over 3 days old (above). These are this release's
+       own files, so marking them fresh carries nothing over:
+
+       ```bash
+       set -e
+       folder=s3://reactome/private/releases/<release>/add_links/downloads/data
+       aws s3 cp "$folder/files_and_sizes.txt" listed.txt
+       while read -r size path; do
+         aws s3 cp "$folder/${path#downloads/}" "$path" </dev/null
+         touch "$path"
+       done < listed.txt
+       ```
+    2. delete the refused resource's files, then either carry a file over in their
+       place, under the rules and with the `carried_over.txt` line of "A download that
+       keeps failing", or leave them out so the rerun fetches them, if the source has
+       been fixed. A file shared with other resources (the 15 that
+       `SharedLocalFileConfigurationTest` checks, such as `gtp-ligands.csv` for
+       GTPLigands and PharmacoDB, or the `biomart/` files for EnsEMBL and
+       OtherIdentifiers) changes for all of them: those already inserted from the old
+       copy are not inserted again, and the release notes say which file they used;
     3. run the download job again: its verifier checks every file against the previous
-       release, and it writes and uploads a new listing after the files.
+       release, and it writes and uploads a new listing after the files. If this run
+       fails, the last download build is red, and the insertion job refuses to start,
+       so no resume (not even option (a)) works until a download build succeeds again:
+       repair and rerun it first.
 
 **Alternatives**: a failed-resources list archived by the download job, which `-i`
 would refuse, with the download job marked unstable; or a separate spec for the
@@ -498,7 +519,7 @@ An uncaught exception from `main` also exits 1, the same as "a resource failed".
 `Main.main` catches anything `RunCommand` did not handle, logs it, and exits 3, keeping
 1 for resource failures and 2 for usage errors (contracts/cli.md). `RunCommand` never
 sees such an exception, so the test cannot be in `RunCommandTest`: `Main` gets a small
-`static int exitStatusFor(Callable<Integer> run)` that returns the run's status, or 3
+`static int exitStatusFor(String[] args, ToIntFunction<Main> run)` that returns the run's status, or 3
 after logging an exception, and `MainTest` tests it. Argument parsing (JCommander,
 `Main.java:51-54`) moves inside it too, and a `ParameterException` (an unknown
 option, say) returns 2, a usage error, instead of escaping as 1.
@@ -564,23 +585,38 @@ directory.
   content at insertion, in every `-i` run, including a file of the right size that maps
   nothing (an error page as large as the data, or a moved column).
 
-**Decision** (the user's): the verifier fails on a missing file, as today, or on a file
-more than 10% smaller than the same file in the previous release's listing, a
-percentage that can be changed (User Story 7, FR-031 to FR-033). Read as: a file below
-90% of its previous size fails.
+**Decision** (the user's, refined after the sixth review of #44): the verifier fails on
+a missing or empty file, or on a file more than 10% smaller than the same file in the
+previous release's listing; a file that genuinely shrank can be allowed more, by name,
+for one run (User Story 7, FR-031 to FR-033). Read as: a file below 90% of its previous
+size fails; the test is `size × 100 < listed × (100 − p)` in whole numbers, so a file
+exactly 10% smaller passes.
 
 - **Matching**: a listing line names a file by its path under the download directory:
   `downloads/<path>` as the download job writes it, or `./<path>`. The file is looked up
   by that path, so files in subfolders (`biomart/…`) are compared with their own line.
 - **Nothing to compare**: a file not in the listing (new this release), or listed at 0
   bytes, passes if present.
+- **The listing is named, never found**: a required option, `--previous_listing
+  <path>`; without it the verifier refuses to start. The fallback that fetches a
+  listing from a hardcoded `reactome` bucket (`Utils.downloadAddLinksFilesAndSizesListFromS3`)
+  is removed, and so is reading whatever `files_and_sizes.txt` is in the working
+  directory, which in a run by hand could be the release's own listing, so that every
+  file matched itself. `Jenkinsfile-Downloads` copies the previous listing to
+  `previous_files_and_sizes.txt` and passes that, so it is never confused with the
+  listing the job writes later.
 - **A bad listing fails**: a listing that cannot be read, or has a line that is not a
   size and a path, fails the verifier, saying so; so does a repeated path. Today any of
   these either throws or compares against nothing.
-- **The percentage**: an option of the verifier, `--max_decrease_percent`, 10 by
-  default, from 0 to 100. `Jenkinsfile-Downloads` passes it from a new job parameter,
-  `MAX_DECREASE_PERCENT`, default 10, so a release with a file that genuinely shrank can
-  run the job again with a larger value once it has been looked into.
+- **A file allowed to shrink more**: `--allow_decrease <path>=<p>`, repeatable, `p` a
+  whole number from 0 to 99, for the file at `<path>` under the download directory;
+  every other file keeps 10%. `Jenkinsfile-Downloads` passes them from a new job
+  parameter, `ALLOWED_DECREASES` (`<path>=<p>` pairs separated by spaces, empty by
+  default), so a release with a file that genuinely shrank runs the job again allowing
+  that file only, once it has been looked into; the release notes record each
+  allowance and why. One percentage for the whole run, or one up to 100, was rejected
+  after the sixth review: raising it for one file would raise it for all, and 100 would
+  turn the check off.
 - **Size 0 on a read error**: a file that exists but cannot be sized fails, rather than
   counting as 0 bytes.
 - **Before merging**: the new verifier is run on the release server against the last
@@ -592,6 +628,6 @@ The insertion job's listing check from #52 reads the same listing, for this rele
 files and sizes rather than the previous release's; it is unchanged.
 
 **Alternatives**: a percentage per resource in `identifier-resources.json`: not chosen
-for now; one default, changed for a release by the job parameter, until a resource
-needs its own. Comparing link counts with the previous release: left to T069 and spec
+for now; one default, with allowances per file for a run, until a resource needs its
+own. A single percentage for the run: rejected (above). Comparing link counts with the previous release: left to T069 and spec
 002 (#50).

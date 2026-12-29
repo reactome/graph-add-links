@@ -60,6 +60,12 @@ list after it is exactly what `-l` prints.)
 - A download skipped because its file is fresh (under 3 whole days old) counts as
   succeeded and is listed in the summary as fresh, so a file put in place by hand is
   visible.
+- A file named in `carried_over.txt` at the top of the download directory (one line
+  per file: its path under the download directory, the release it came from and its
+  SHA-256, separated by tabs) is never downloaded, whatever its age; the run logs
+  "carried over from release R", and lists it in the summary under "Carried over", not
+  as fresh. If the file is missing or its SHA-256 differs, its resource fails
+  (FR-034).
 - A UniProt-mapped download fails when a batch still fails after 3 more tries (10, 30
   and 90 seconds apart), including a batch whose results cannot be parsed (research
   R9); accessions UniProt could not map are logged, not a failure.
@@ -72,13 +78,14 @@ list after it is exactly what `-l` prints.)
   - a moved URL or changed format: fix it in a reviewed pull request, run the job
     again;
   - a server that is down: run the job again later;
-  - still down when the release cannot wait: copy the last good copy of each failed
-    file from the newest release's S3 folder that has it
-    (`<release>/add_links/downloads/data/<localName>`) into the download job's
-    `downloads` folder, and run the job again: the file is skipped as fresh and listed
-    so, and passes the verifier and the minimum;
-  - no release has it: remove the resource from `identifier-resources.json` for this
-    release, in a reviewed pull request, and restore it afterwards.
+  - still down when the release cannot wait: carry the file over from the previous
+    release, if that release's `files_and_sizes.txt` names it with the same size, its
+    `carried_over.txt` does not name it (never two releases in a row), and it passes
+    the pair counter once User Story 6 has one. Copy it into the download job's
+    `downloads` folder, add `<path> <release> <sha256>` (tab-separated) to
+    `downloads/carried_over.txt`, and run the job again;
+  - otherwise: remove the resource from `identifier-resources.json` for this release,
+    in a reviewed pull request, and restore it afterwards.
 
   Record in the release notes the resource, the reason, the route and, for a
   carried-over file, its release of origin, size and SHA-256; open an issue for each
@@ -121,13 +128,15 @@ Refusing COSMIC: cosmic_genes.tsv maps 812 identifier pairs (minimum 9300)
       builds from the repository, so the release takes everything else merged by
       then, and the pull request gets the full review first;
     - get a good file through the download job, then resume from the resource: the
-      resumed job copies it (research R15, option c). Not by uploading it to S3 by
-      hand: the insertion job refuses a file whose size its listing does not give. In
-      the download job's workspace: copy back from this release's S3 folder the files
-      its `files_and_sizes.txt` lists, so the rerun does not fetch them all again;
-      delete the refused resource's files and put a good file in their place, or leave
-      them out if the source has been fixed; run the download job again, which
-      verifies the files and uploads a new listing after them.
+      resumed job copies it (research R15, option c, which gives the commands). Not by
+      uploading it to S3 by hand: the insertion job refuses a file whose size its
+      listing does not give. In the download job's workspace: copy back, failing on any
+      error, the files this release's listing names, and `touch` each, so the rerun
+      does not fetch them all again; delete the refused resource's files and carry a
+      file over in their place, under the rules in "Download step", or leave them out
+      if the source has been fixed (a shared file changes for every resource using
+      it); run the download job again. If that run fails, no resume works until a
+      download build succeeds again.
 - `-i` alone inserts whatever files are on disk, as today: that is the deliberate way to
   insert an existing file.
 
@@ -138,28 +147,33 @@ research R20):
 
 ```text
 java -jar graph-add-links-verifier-jar-with-dependencies.jar \
-  --download_directory downloads -r <release> [--max_decrease_percent <0-100>]
+  --download_directory downloads -r <release> \
+  --previous_listing previous_files_and_sizes.txt [--allow_decrease <path>=<p> ...]
 ```
 
-- Reads the previous release's `files_and_sizes.txt` from the working directory, as
-  today (the job copies it there first).
+- `--previous_listing` is required: the previous release's `files_and_sizes.txt`,
+  which the job copies from S3 first. Without it the verifier exits 2 with the usage
+  text; it never looks for a listing anywhere else.
 - Exits 1 when any of these holds, listing each under its heading on standard error:
-  - a file named by a `localName` in `identifier-resources.json` is missing ("MISSING",
-    as today);
-  - a file is more than `--max_decrease_percent` (10 by default) smaller than its
-    line in the listing ("TOO SMALL", with both sizes, the decrease and its
-    percentage);
+  - a file named by a `localName` in `identifier-resources.json` is missing or empty
+    ("MISSING", as today, or "EMPTY");
+  - a file is more than 10% smaller than its line in the listing, or more than `p`%
+    for a file given `--allow_decrease <path>=<p>` ("TOO SMALL", with both sizes, the
+    decrease and its percentage). It fails when `size × 100 < listed × (100 − p)`, in
+    whole numbers, so exactly 10% smaller passes;
   - the listing cannot be read, repeats a path, or has a line that is not a size and a
     path (the line is quoted);
   - a file exists but its size cannot be read.
 - A listing line names a file as `downloads/<path>` (as the download job writes it) or
   `./<path>`, and is compared with `<path>` under `--download_directory`. A file no line
   names, or one listed at 0 bytes, is not size-checked.
-- A `--max_decrease_percent` below 0 or above 100, or one that is not a number, exits 2
-  with the usage text, before anything is checked.
+- `--allow_decrease` is repeatable; `p` is a whole number from 0 to 99. A value that is
+  not `<path>=<p>` with such a `p` exits 2 with the usage text, before anything is
+  checked.
 - Exits 0, printing "All graph-add-links files downloaded successfully!", otherwise.
-- In Jenkins the percentage comes from the download job's `MAX_DECREASE_PERCENT`
-  parameter, default 10.
+- In Jenkins the allowances come from the download job's `ALLOWED_DECREASES` parameter
+  (`<path>=<p>` pairs separated by spaces, empty by default); the release notes record
+  each one used, and why.
 
 ## Final summary
 
@@ -176,7 +190,8 @@ Not inserted (download failed in this run):
   FlyBase
 Not downloaded, file fresh:
   ZincSubstances  zinc_uniprot_ortholog.csv
-  ZincTarget      zinc_uniprot_ortholog.txt
+Carried over (not downloaded):
+  ZincTarget      zinc_uniprot_ortholog.txt  from release 96
 ```
 
 Each section after the first line is printed only when it has entries. A run where

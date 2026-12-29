@@ -47,6 +47,7 @@ What the run report holds for each resource asked for, by stage.
 | attempts | integer | Downloads only: 1 to 4 (R5). |
 | reason | string | For `FAILED` and `NOT_RUN`: the last failure, passed through `SafeMessages.describe` (no query strings, user info or credentials, FR-017). |
 | freshFiles | list of local file names | Downloads only: the resource's files that existed before the download and whose modification time it did not change, i.e. were skipped as fresh (FR-006). Found by `RunCommand` comparing modification times, so no retriever changes. |
+| carriedOverFiles | list of (local file name, release) | Downloads only: the resource's files named in `carried_over.txt`, which were not downloaded (FR-034). Not in `freshFiles`. A missing file or a SHA-256 that differs from the line makes the outcome `FAILED`. |
 
 A download skipped because its file is fresh (under 3 whole days old, the code's
 `fileAge.toDays() > 2` rule) counts as `SUCCEEDED`, and its file is listed in
@@ -74,10 +75,11 @@ Holds every resource outcome for one run; safe to write from parallel downloads
 - **Summary** (logged once at the end, FR-006), as in contracts/cli.md, "Final
   summary": the line "Run finished: X of N resources succeeded."; then one line per
   `FAILED` resource with its stage, attempts and reason; then the `NOT_RUN` resources;
-  then each file in a resource's `freshFiles`. A section is printed only when it has
+  then each file in a resource's `freshFiles`; then each file in its
+  `carriedOverFiles`, with the release it came from. A section is printed only when it has
   entries, so a run where every resource succeeded and nothing was skipped as fresh
   prints the first line only, and one where every resource succeeded but some files
-  were fresh still lists them (hand-placed or carried-over files are visible).
+  were fresh or carried over still lists them.
 - **Exit status** (FR-007): 1 if any outcome is `FAILED` or `NOT_RUN`, else 0. See
   [contracts/cli.md](./contracts/cli.md).
 

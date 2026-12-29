@@ -94,7 +94,8 @@ From the fourth adversarial review of #44.
   is behind its CAPTCHA, so there is nothing to resume from and the job can never end.
   What happens to them? → A: The 6 that check ZINC15 listings are removed from
   `identifier-resources.json` until #38 is fixed. ZincTarget and ZincSubstances stay,
-  from files downloaded by hand (Assumptions, "Release pipeline").
+  from files downloaded by hand (Assumptions, "Release pipeline"). (Changed on
+  2026-12-28: no hand download; see that session.)
 - Q: Where does the download job save its files? → A: `downloadDirectory` in the
   Jenkins `Config` credential is `downloads`. What creates
   `addlinks-downloads-v<release>.tar.gz`, which the insertion job unpacks, is not
@@ -124,7 +125,8 @@ Jenkins runs after every download (research R20).
   team has asked ZINC for a way to download without the CAPTCHA (an API key or an FTP
   server). If there is none by the next release, the release uses the old files or, as
   a last resort, skips the two resources. This replaces downloading them by hand
-  (Assumptions, "ZINC15").
+  (Assumptions, "ZINC15"). *(Changed by the sixth review, below: "old files" means
+  the previous release's, carried over under the rules there.)*
 
 From the same review (finding H2): no way was written down to finish a release when a
 resource other than ZINC keeps failing to download.
@@ -133,8 +135,25 @@ resource other than ZINC keeps failing to download.
   down (not because its URL moved), what does the release do by default? → A: Use the
   last release's file if an earlier release's S3 folder has it; skip the resource for
   that release only if none does (Assumptions, "A download that keeps failing").
+  *(Changed by the sixth review, below: only the previous release's file, never two
+  releases in a row, recorded in `carried_over.txt`.)*
 - Q: Who decides to carry a file over or skip a resource? → A: The release manager,
   who records it in the release notes and an issue.
+
+From the sixth adversarial review of #44 (agent, on 2b9c1ee):
+
+- Q: Carrying a file over conflicts with constitution I ("a download that may be stale
+  is refused, never inserted"). Keep it or drop it? → A: Keep it, and amend principle I
+  in its own pull request (constitution 1.0.0, branch `constitution-carry-over`): an
+  explicit carry-over of the file the previous release downloaded and listed, never two
+  releases in a row, once it passes the resource's checks, shown as carried over and
+  recorded (Assumptions, "A download that keeps failing"; FR-034).
+- Q: How does the verifier let through a file that genuinely shrank? → A: Per file:
+  the 10% limit stays for every file, and the download job takes a list of files
+  allowed to shrink more, each with its own percentage below 100, recorded in the
+  release notes (FR-032).
+- Q: Where does the verifier get the previous release's listing? → A: From a required
+  option naming the file; no other source (FR-033).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -225,8 +244,9 @@ not zero.
 ### User Story 3 - An unknown resource name is refused up front (Priority: P2)
 
 A release manager types a resource name with a typo, such as `-r COMSIC`. Today the run
-starts and fails with a `ClassNotFoundException` about a class name built from the typo.
-After this change the run stops before doing anything, says which names are unknown, and
+starts anyway and hits a `ClassNotFoundException` about a class name built from the
+typo: with `-d` alone it is caught for that resource, tried 4 times, logged, and the run
+still exits 0; with insertion as well it stops the run. After this change the run stops before doing anything, says which names are unknown, and
 lists the valid ones.
 
 **Why this priority**: it wastes time and confuses, but it cannot make a wrong link.
@@ -361,8 +381,9 @@ smaller than last release's. That size check never fires: it looks a file up by 
 bare name (`hgnc.txt`), while the listing names it `downloads/hgnc.txt`, so every file
 counts as new and passes (research R20). Were it to fire, it would fail a file one byte
 smaller, which a release can legitimately be. After this change the verifier fails
-when a file is missing, or more than 10% smaller than the same file in the previous
-release; the percentage can be changed.
+when a file is missing or empty, or more than 10% smaller than the same file in the
+previous release; a file that genuinely shrank can be allowed a larger decrease, by
+name, for one run.
 
 **Why this priority**: it is the check that stops a Jenkins release before anything is
 inserted, and today its size half does nothing: a file cut to a fraction of its size
@@ -371,7 +392,7 @@ passes as long as it exists.
 **Independent Test**: with a previous listing in the download job's format and a
 download directory, check that a missing file and a file 11% smaller fail, each named
 with both sizes; that files 10% smaller, larger, or new since the last release pass;
-and that a different percentage given as an option moves the limit.
+and that a file allowed a larger decrease by name passes while the others keep 10%.
 
 **Acceptance Scenarios**:
 
@@ -383,14 +404,17 @@ and that a different percentage given as an option moves the limit.
    passes.
 4. **Given** a file the previous listing does not name (a new resource or file),
    **When** it is present, **Then** it passes; its size has nothing to compare with.
-5. **Given** a percentage of 25 given as an option, **When** a file is 20% smaller,
-   **Then** it passes, and a file 30% smaller fails.
+5. **Given** `hgnc.txt` allowed a 25% decrease for the run, **When** it is 20%
+   smaller, **Then** it passes, and if 30% smaller it fails; another file 20% smaller
+   still fails.
 6. **Given** a file in a subfolder of the download directory (`biomart/…`), **When** it
    is checked, **Then** it is compared with its own line in the listing, not with
    another file of the same name.
 7. **Given** a previous listing that cannot be read, or has a line that is not a size
    and a path, **When** the verifier runs, **Then** it fails saying so, rather than
    comparing against nothing.
+8. **Given** no previous listing named on the command line, **When** the verifier
+   runs, **Then** it refuses to start, rather than using a file it happens to find.
 
 ### Edge Cases
 
@@ -432,15 +456,17 @@ and that a different percentage given as an option moves the limit.
 - The ZINC15 resources (#38) fail every download, so their files are missing and the
   verifier already fails the download job. Until #38 is fixed, the 6 that also check
   ZINC15 listings at insertion are removed; for the other 2 the release uses ZINC's
-  automated access if it comes, or else the old files or, as a last resort, skips them
-  (Assumptions, "ZINC15").
+  automated access if it comes, or else carries their files over under the same rules
+  as any resource, which is possible only if the previous release downloaded them, or
+  skips them (Assumptions, "ZINC15").
 - A resource whose server stays down through the release window: the release manager
-  carries over its last good file, or skips it if no earlier release has one
+  carries its file over from the previous release, if the rules allow, or skips it
   (Assumptions, "A download that keeps failing").
 - A file that shrinks by more than 10% between releases fails the verifier even if it
-  is right; the release team looks into it, and either reruns the download or runs the
-  download job again with a larger percentage, a job parameter, for that release
-  (User Story 7).
+  is right. Running the download again does nothing, as the file is now fresh. The
+  release team looks into it, then either deletes the file and runs the download job
+  again, or runs the job again allowing that file, by name, a larger decrease, which
+  the release notes record (User Story 7).
 - A file put in place by hand, under 3 whole days old, is not downloaded and counts as
   fresh; the run summary lists every download skipped as fresh, so this is visible.
 - If the resource the insertion job refuses is the last in its order, there is nothing
@@ -570,17 +596,30 @@ and that a different percentage given as an option moves the limit.
 **Download verifier (User Story 7)**
 
 - **FR-031**: The download verifier MUST fail when a file named by a `localName` in
-  the resource list is missing from the download directory, naming each missing file.
-- **FR-032**: The download verifier MUST fail when a file is more than a set percentage
-  smaller than the same file in the previous release's listing, naming the file, both
-  sizes and the decrease. The percentage is 10 by default and can be changed with an
-  option, which the Jenkins download job passes from a job parameter. A file is matched
-  to the listing line that names its path under the download directory
-  (`downloads/<path>`, as the download job writes it, or `./<path>`). A file the listing
-  does not name, or lists at 0 bytes, has no size to compare with.
-- **FR-033**: The download verifier MUST fail, saying why, when the previous release's
-  listing cannot be read or has a line that is not a size and a path, and MUST refuse
-  a percentage below 0 or above 100 before checking anything.
+  the resource list is missing from the download directory, or empty, naming each.
+- **FR-032**: The download verifier MUST fail when a file is more than 10% smaller than
+  the same file in the previous release's listing, naming the file, both sizes and the
+  decrease: it fails when `size × 100 < listed × (100 − p)`, in whole numbers, with
+  `p` = 10, so a file exactly 10% smaller passes. A file can be allowed a larger whole
+  percentage `p`, below 100, by its path, for one run; the Jenkins download job takes
+  these as a job parameter, and the release notes record each. A file is matched to the
+  listing line that names its path under the download directory (`downloads/<path>`, as
+  the download job writes it, or `./<path>`). A file the listing does not name, or
+  lists at 0 bytes, has no size to compare with.
+- **FR-033**: The download verifier MUST read the previous release's listing only from
+  a file named on its command line, and MUST refuse to start without one. It MUST fail,
+  saying why, when that listing cannot be read, repeats a path, or has a line that is
+  not a size and a path, or when a file's size cannot be read; and MUST refuse an
+  allowance that is not a whole number from 0 to 99, or names no path, before checking
+  anything.
+
+**Carried-over files (Assumptions, "A download that keeps failing")**
+
+- **FR-034**: The download step MUST NOT download a file named in `carried_over.txt` at
+  the top of the download directory, whatever its age, and MUST fail its resource when
+  such a file is missing or its SHA-256 is not the one recorded there. The run summary
+  MUST list each carried-over file, with the release it came from, under its own
+  heading, never as fresh.
 
 **Found by the reviews of #44**
 
@@ -666,7 +705,9 @@ and that a different percentage given as an option moves the limit.
   unambiguous was considered and not chosen.
 - **Stale file and insertions**: when a download fails, inserting the resource from its
   older file is treated as "silently carried over" (constitution I) and is not done.
-  Running insertions alone (`-i` without `-d`) still uses whatever file is there, as today.
+  The one exception is an explicit carry-over, under constitution 1.0.0 ("A download
+  that keeps failing", below). Running insertions alone (`-i` without `-d`) still uses
+  whatever file is there, as today.
 - **Error pages served with success**: an HTML page served with status 200 is refused
   by the shared download (FR-025). An error answer in another format (plain text, an
   empty CSV) is caught only if it maps nothing or fewer links than the resource's
@@ -704,45 +745,49 @@ and that a different percentage given as an option moves the limit.
   - ZincTarget and ZincSubstances stay. The release team has asked ZINC for a way to
     download their files (`zinc_uniprot_ortholog.txt`, `zinc_uniprot_ortholog.csv`)
     without the CAPTCHA, such as an API key or an FTP server. If there is none by the
-    next release, the release either uses the old files, the last good copies from an
-    earlier release's S3 folder, put in the download job's `downloads` folder (the
-    `downloadDirectory` in the Jenkins `Config` credential, relative to the job's
-    workspace) before the download run, or, as a last resort, skips the two resources
-    by removing them from `identifier-resources.json` in a reviewed pull request for
-    that release;
-  - an old file under 3 whole days old (by its copy's date) that passes ZINC's format
-    check is not fetched, so: the old-file route is tried once before the next release;
-    each release that uses old files records, in its notes, the release they came from
-    and their size and SHA-256; the run summary lists downloads skipped as fresh
-    (FR-006); and the two resources' minimums are set from the files the release uses
-    (User Story 6).
+    next release, the release carries their files over under the rules in "A download
+    that keeps failing" (below), which needs the previous release to have downloaded
+    them itself; failing that, as a last resort, it skips the two resources by removing
+    them from `identifier-resources.json` in a reviewed pull request for that release;
+  - whether the previous release's S3 folder has usable files is checked once before
+    the next release (T022), and the two resources' minimums are set from the files the
+    release uses (User Story 6).
 - **A download that keeps failing** (decided 2026-12-28, from finding H2 of a review of
-  #44): when a resource's download fails in the Jenkins download job, the release
-  manager reads the reason in the log (in the run's summary once User Story 2 has
-  merged) and:
+  #44; made explicit after the sixth review): when a resource's download fails in the
+  Jenkins download job, the release manager reads the reason in the log (in the run's
+  summary once User Story 2 has merged) and:
   - if its URL moved or its format changed, fixes `identifier-resources.json` or the
     code in a reviewed pull request and runs the download job again (it builds from the
     repository; the failed build's `downloads` folder is still there, so fresh files
     are not fetched again);
   - if its server is down, runs the download job again later;
-  - if it is still down when the release cannot wait, carries over the last good copy
-    of each failed file, from the newest release's S3 folder that has it, into the
-    download job's `downloads` folder, and runs the job again. The copy is under 3 whole
-    days old, so it is not fetched and the summary lists it as fresh; it is the same
-    file as before, so the verifier and the minimum pair count pass it, and the
-    insertion job takes it from the listing. Every retriever checks freshness before
-    downloading; ZINC and Guide to Pharmacology also check the format, which a valid
-    old file passes;
-  - if no release has the file, skips the resource for that release, removing it from
+  - if it is still down when the release cannot wait, carries the file over from the
+    previous release, if all of these hold (constitution I, as amended in 1.0.0):
+    - the previous release's `files_and_sizes.txt` names the file with the size of the
+      copy in its S3 folder, so it is the file that release used, not a leftover;
+    - the previous release did not carry it over itself (its `carried_over.txt`, if
+      any, does not name it): never two releases in a row;
+    - it passes the resource's checks: once User Story 6's counter exists, it maps at
+      least the resource's minimum (`IdentifierPairCounter`); before that, the
+      resource's own processing at insertion is the only check, and the release notes
+      say so.
+
+    The release manager copies it into the download job's `downloads` folder, adds a
+    line for it to `downloads/carried_over.txt` (its path under `downloads`, the release
+    it came from, its SHA-256), and runs the download job again. The download step does
+    not fetch it, checks its SHA-256, and lists it as carried over (FR-034); the
+    listing, and so S3, include `carried_over.txt`, which records the carry-over for
+    the release. The verifier compares the file with the previous release's listing of
+    the same file, so it passes without checking anything; the checks above are what
+    stand for it;
+  - otherwise skips the resource for that release, removing it from
     `identifier-resources.json` in a reviewed pull request, and restores it afterwards.
 
   The release manager decides, and records in the release notes the resource, the
-  reason, the route taken and, for a carried-over file, the release it came from (the
-  one first downloaded, if it was carried over before), its size and its SHA-256, and
-  opens an issue for each resource carried over or skipped. Carrying a file over
-  breaks no principle when recorded so: it is not "silently carried over"
-  (constitution I). ZINC15 follows the same procedure while it waits for automated
-  access ("ZINC15", above).
+  reason, the route taken and, for a carried-over file, the release it came from and
+  its size and SHA-256, and opens an issue for each resource carried over or skipped.
+  ZINC15 follows the same rules while it waits for automated access ("ZINC15",
+  above).
 - **ComplexPortal SARS** (#45): its resources fail at insertion and stop the
   insertion job, as they already do today; resuming after them works, as they are not
   last.

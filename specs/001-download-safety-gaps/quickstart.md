@@ -40,7 +40,7 @@ The pull request records which method each test used.
 | 4 | COSMIC processor with fake ReferenceGeneProducts: primary-name match linked, synonym-only match not, no names not, two products on one accession each contribute their primary name, nothing matching refused. |
 | 5 | Each UniProt retriever made to fail after part of its content: previous file unchanged, no file created when there was none, a stale `.part` from a killed run removed, curl failure or job `ERROR`, `FAILED` or `ABORTED` fails the download, job `NEW` keeps polling, a results answer that is an error, HTML or empty fails, `failedIds` are logged, every curl call carries its timeouts, a batch failing once then succeeding is retried and the download succeeds, a batch failing 4 times fails it, a job not finished within 5 minutes by the clock is a failed try. The FlyBase listing and both Pharos requests fail against a server that never answers (timeouts set to a second in the test). |
 | 6 | Pair check with fake processors: 0 refused, below minimum refused with count and minimum, at minimum accepted, refused resource not inserted and others still are. Every resource in `identifier-resources.json` has a valid minimum. |
-| 7 | Verifier through its new seam, with a listing written as the download job writes it (`<size> downloads/<path>`): a missing file and a file 11% smaller fail, naming both sizes; files 10% smaller, larger, new or listed at 0 bytes pass; a percentage of 25 passes 20% smaller and fails 30%; a file in `biomart/` is compared with its own line; a `./<path>` line matches; an unreadable listing, a repeated path, a malformed line and an unreadable size fail; a path with a space is read whole; `--max_decrease_percent` of -1, 101 or `ten` exits 2. On today's verifier the size cases pass, which shows the tests fail. |
+| 7 | Verifier through its new seams, with a listing written as the download job writes it (`<size> downloads/<path>`): a missing file, an empty file and a file 11% smaller fail, naming both sizes; files exactly 10% smaller, larger, new or listed at 0 bytes pass; `--allow_decrease hgnc.txt=25` passes `hgnc.txt` 20% smaller and fails it 30% smaller, while another file 20% smaller still fails; a file in `biomart/` is compared with its own line; a `./<path>` line matches; an unreadable listing, a repeated path, a malformed line and an unreadable size fail; a path with a space is read whole; no `--previous_listing` exits 2 (a `files_and_sizes.txt` in the working directory is ignored), and so does an `--allow_decrease` of 100, -1, `ten`, or without a path or a value. On today's verifier the size cases pass, which shows the tests fail. |
 
 ## 2. Live measurements (once each, on the release server)
 
@@ -64,8 +64,8 @@ For each refusal, decide:
   every entry sharing its `localName` (contracts/identifier-resources.md);
 - the URL redirects or has moved: fix the URL in `identifier-resources.json`;
 - the resource is really down or behind a CAPTCHA (ZincTarget and ZincSubstances, #38):
-  note it; the release uses ZINC's automated access if it comes, or else the old files
-  or skips them (spec, Assumptions, "ZINC15").
+  note it; the release uses ZINC's automated access if it comes, or else carries the
+  files over from the previous release or skips them (spec, Assumptions, "ZINC15").
 
 To look at one URL by hand, send what the Java download sends. Java follows a
 redirect only within the same protocol, and never a 308, so follow redirects and then
@@ -89,7 +89,7 @@ resource served as HTML or behind a new redirect would stop every release.
 Measure on a download run, into a scratch directory, of a build that includes User
 Story 5, so no UniProt-derived file is silently short; old archives were written by
 code that could write them short (#30, #31). For ZincTarget and ZincSubstances, use the
-files the release uses (from ZINC's automated access, or the old files). Run the counter with read-only access to the graph
+files the release uses (from ZINC's automated access, or carried over). Run the counter with read-only access to the graph
 database the release is building (COSMIC and the UniProt-derived processors read it):
 
 ```bash
@@ -103,18 +103,30 @@ gap before using it. Paste the output into the pull request that sets
 `minimumIdentifierPairs`, and set each to about half, rounded down to two significant
 figures.
 
-### ZINC15 old files (before the next release, unless ZINC gives automated access)
+### ZINC15 carry-over (before the next release, unless ZINC gives automated access)
 
-Once, for real. Find the newest release whose S3 folder has the two files
-(`aws s3 ls s3://reactome/private/releases/<release>/add_links/downloads/data/`), copy
-`zinc_uniprot_ortholog.txt` and `zinc_uniprot_ortholog.csv` from it into a scratch
-download directory, and run
-`java -jar … -c scratch-config.properties -d -r ZincTarget,ZincSubstances`.
-Expected: exit 0, and neither downloaded: skipped as fresh, which the summary lists
-under "Not downloaded, file fresh" once User Story 2 has merged. Record in the pull
-request the release the files came from and their sizes, row counts and SHA-256
-(`sha256sum`). If no release has them, the old-file route is not available, and the
-release skips the two resources (spec, Assumptions, "ZINC15").
+Once, for real (T022). Only the previous release, `<N-1>`, counts: a file is never
+carried over from an older one, nor two releases in a row (spec, Assumptions, "A
+download that keeps failing"). With `folder=s3://reactome/private/releases/<N-1>/add_links/downloads/data`:
+
+```bash
+aws s3 cp "$folder/files_and_sizes.txt" listed.txt
+grep -E ' downloads/zinc_uniprot_ortholog\.(txt|csv)$' listed.txt
+aws s3 cp "$folder/carried_over.txt" - 2>/dev/null | grep zinc_uniprot_ortholog
+for f in zinc_uniprot_ortholog.txt zinc_uniprot_ortholog.csv; do
+  aws s3 cp "$folder/$f" "downloads/$f"
+done
+stat --printf='%s %n\n' downloads/zinc_uniprot_ortholog.*
+sha256sum downloads/zinc_uniprot_ortholog.*
+```
+
+Expected: the listing names both files, the sizes match it, and `carried_over.txt`
+(if there is one) names neither. Once User Story 6 has merged, run the pair counter
+on them too. Record in the pull request the sizes, row counts and SHA-256. If they
+qualify, the release carries them over through `downloads/carried_over.txt` (T077,
+T078; contracts/cli.md, "Download step"), which the summary lists under "Carried over
+(not downloaded)". If not, the release skips the two resources (spec, Assumptions,
+"ZINC15"). Do not touch the files to make them look fresh.
 
 ### Verifier sizes (before the User Story 7 change merges)
 
@@ -126,15 +138,17 @@ in a scratch directory, with `<N>` the last finished release:
 aws s3 --no-progress cp --recursive --exclude files_and_sizes.txt \
   s3://reactome/private/releases/<N>/add_links/downloads/data/ downloads/
 aws s3 cp s3://reactome/private/releases/<N-1>/add_links/downloads/data/files_and_sizes.txt .
-java -jar graph-add-links-verifier-jar-with-dependencies.jar --download_directory downloads -r <N>
+java -jar graph-add-links-verifier-jar-with-dependencies.jar --download_directory downloads \
+  --previous_listing files_and_sizes.txt -r <N>
 ```
 
 Expected: a "TOO SMALL" line for each file more than 10% smaller than in release
-`<N-1>`, and "MISSING" for files that release did not have (the ZINC15 files, for
-example). The S3 folder can also hold files from earlier download runs of `<N>`, so
-treat a surprising line as a lead, not a verdict. Look into each "TOO SMALL" file:
-genuinely smaller, or a short download. Paste the output and what was found in the
-pull request.
+`<N-1>`, "EMPTY" for an empty file, and "MISSING" for an expected file the downloads
+of `<N>` lack. A file `<N-1>` did not list is new and passes. The S3 folder can also
+hold files from earlier download runs of `<N>`, so treat a surprising line as a lead,
+not a verdict. Look into each "TOO SMALL" file: genuinely smaller, or a short
+download. Paste the output and what was found in the pull request, with any file that
+will need an `ALLOWED_DECREASES` entry.
 
 ## 3. COSMIC checks (User Story 4, before merging)
 
@@ -177,7 +191,7 @@ reads it:
 5. Do not run the production Jenkins jobs as a test: a failed download build makes the
    insertion job refuse the real release, and a passing check would insert into the
    release graph. Confirm the insertion job's gate by reading
-   `checkUpstreamBuildsSucceeded` (`Jenkinsfile-Insertion:40`) only. The first time a
+   `checkUpstreamBuildsSucceeded` (`Jenkinsfile-Insertion:40` as #52 leaves it) only. The first time a
    real download job fails on a resource after US2, record that it stopped before its
    review and archive stages (spec, Assumptions, "Release pipeline").
 6. The first full release run: expected no resource inserted from a file below its
