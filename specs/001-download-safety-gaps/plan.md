@@ -129,6 +129,7 @@ run/RunReport.java                         # new: per-resource outcomes (thread-
 run/ResourceNames.java                     # new: validate -r names, case-only suggestion (US3)
 run/IdentifierPairCheck.java               # new: count pairs, compare with minimum (US6)
 retrievers/SingleRetriever.java            # gains writeLocalFile + LocalFileWriter, stale .part cleanup (US5); honours carried_over.txt (FR-034)
+retrievers/CarriedOverFiles.java           # new: reads carried_over.txt for SingleRetriever and RunCommand (FR-034)
 retrievers/BasicFileRetriever.java         # private checkFileResponse (status, HTML) in transferResponseBody (US1); helper moved up
 retrievers/UniProtMapperRetriever.java     # one writeLocalFile; curl --fail, timeouts, exit status, job ERROR/FAILED/ABORTED, results parsed (US5)
 retrievers/SelfReferringUniProtRetriever.java  # one writeLocalFile, no append (US5)
@@ -146,9 +147,9 @@ tools/IdentifierPairCounter.java           # new: print pair counts per resource
 src/main/resources/identifier-resources.json   # without the 6 listing-checking ZINC15 resources (before the next release); minimumIdentifierPairs per resource (US6)
 resource/pharmacodb/PharmacoDBFileRetriever.java   # package-private constructor taking the downloadables, for its test (US2)
 resource/flybase/FlyBaseFileRetriever.java   # package-private constructor taking the Downloadable, for its tests (US1, used by US5)
-verifier/Verifier.java, verifier/TooSmallFile.java   # --previous_listing, --allow_decrease, exitStatusFor, files matched by path, bad listings fail (US7, R20)
+verifier/Verifier.java, verifier/TooSmallFile.java   # --previous_listing, --allow_decrease, exitStatusFor, files matched by path, bad listings fail, carried_over.txt checks (US7, R20, FR-035)
 verifier/Utils.java                        # S3 listing fallback removed (US7)
-Jenkinsfile-Downloads                      # previous listing as previous_files_and_sizes.txt, ALLOWED_DECREASES parameter (US7)
+Jenkinsfile-Downloads                      # previous listing and carried_over.txt copied, ALLOWED_DECREASES parameter checked (US7)
 README.md                                  # exit status, -r checking, minimums, the verifier, carry-over, the resource list
 
 src/test/java/org/reactome/
@@ -184,7 +185,8 @@ gets the adversarial review in CLAUDE.md.
 0. **ZINC15** (#38): remove the 6 resources that check listings, in a small pull
    request reverted when #38 is fixed; unless ZINC gives automated access, check
    whether the other 2 can be carried over (T022); and carry-over itself (T077, T078),
-   after the constitution amendment (T079). Before the next release: their missing
+   after US2 and the constitution amendment (T079): before US2 a failed download still
+   exits 0, so a bad carried-over file would pass unseen. Before the next release: their missing
    files already stop it.
 0b. **US7, the download verifier.** Independent of the rest; before the next release.
    Needs the verifier-size run (quickstart §2) before merging, and #52 merged first

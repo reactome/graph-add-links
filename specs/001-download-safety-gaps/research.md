@@ -341,7 +341,8 @@ resumed from a resource.
 the insertion job reads its files, below). A failed download makes the
 run exit 1, so the download job fails before its review and archive stages, and the
 insertion job refuses to start: the release waits until the failure is fixed and the
-downloads run again (fresh files are skipped, so a rerun only fetches what failed).
+downloads run again (files under 3 whole days old are skipped, so a rerun soon after only fetches what
+failed; after a longer wait it fetches everything again).
 In the insertion job, a refused or failed resource fails its step and stops the job;
 recovery is below. FR-008, FR-023 and FR-024
 still apply within one run (a manual `-d -i`).
@@ -353,7 +354,10 @@ still apply within one run (a manual `-d -i`).
   ZINC15 listing while processing (`ZincFileProcessorHelper`, which fails behind the
   CAPTCHA, `ZincFileProcessorHelper.java:330-333`, where a CAPTCHA redirect throws) would also fail at insertion every
   release, and one of them, ZincWorldDrugs, is last in the insertion job's sorted order
-  (`Main.java:125-129`), so the job could never finish. They are removed from
+  (`Main.java:125-129`), so the job could never finish. Once they are removed (T007),
+  ZincTarget is last: if its carried-over file is refused at insertion, there is
+  nothing after it to resume from, and the job is finished by hand (contracts/cli.md,
+  recovery). They are removed from
   `identifier-resources.json` in a pull request that merges before the next release;
   their classes stay. ZincTarget and ZincSubstances stay (changed 2026-12-28, the
   user's decision): the release team has asked ZINC for automated access without the
@@ -414,10 +418,23 @@ still apply within one run (a manual `-d -i`).
     under "Carried over". `carried_over.txt` sits in `downloads`, so the download job's
     listing names it and S3 keeps it with the release's files: the next release checks
     it to refuse a second carry-over in a row.
-  - **What the verifier proves**: nothing, for such a file: it compares it with the
-    previous release's listing of the same file. The listing check, the "not twice in
-    a row" check and the pair counter are what stand for it.
-- **Recovery from a manual `-d -i` run**:- **Recovery from a manual `-d -i` run**: there is no per-resource backup, so take a
+  - **What the verifier proves** (decided after the seventh review of #44): its size
+    comparison proves nothing for such a file, and the SHA-256 in the line is computed
+    by the same person from the same copy, so by itself it proves nothing about where
+    the file came from. The verifier therefore checks each `carried_over.txt` line
+    (FR-035): the release is `-r` minus 1, the size is exactly the previous listing's,
+    the SHA-256 matches, the path is an expected file, and the previous release's
+    `carried_over.txt` (given as `--previous_carried_over` when the previous listing
+    names it) does not name it. The pair counter and the resource's processing check
+    the content.
+  - **Not before User Story 2** (seventh review): today `Main` logs a failed download
+    and exits 0 (`Main.java:136-152`, `:85`), so a carried-over file whose SHA-256
+    differs, or a file copied in without a line, would pass unseen. Carry-over waits for
+    User Story 2 (T078 after T018 and T020); until then the resource is skipped.
+  - **Who reports it** (seventh review): `RunCommand` reads `carried_over.txt` once
+    (through the same parser as `SingleRetriever`) and records as `carriedOverFiles`
+    each of a resource's files named there; `SingleRetriever` only skips and checks.
+- **Recovery from a manual `-d -i` run**: there is no per-resource backup, so take a
   backup of the whole graph first and restore it whole after a failed insertion.
 - **A resource refused by the pair check, or that fails at insertion every time**
   (ComplexPortal SARS): restoring and resuming from it fails again. After restoring its
@@ -561,8 +578,8 @@ The size check never fires. `TooSmallFile.getExpectedFileNameToSizeMap` keys eac
 by its second column with `./` removed, `downloads/hgnc.txt`, while
 `getExpectedFileSize` looks up the file's bare name, `hgnc.txt`, finds nothing, and
 takes 0 as the expected size. The download job has written its listing as
-`<size> downloads/<path>` since the listing was added (`find downloads/ ...`, ebca43c,
-2024-11-25). Checked by running `currentFileIsSmaller` on a 1-byte file listed at 100
+`<size> downloads/<path>` since its command was fixed (`find downloads/ ...`, 7df97a3,
+2025-10-23; ebca43c, 2024-11-25, added it with quotes Groovy could not parse). Checked by running `currentFileIsSmaller` on a 1-byte file listed at 100
 bytes: `false`; with the line written `100 ./a.txt` instead: `true`. So today the
 verifier fails only on a missing file.
 
@@ -592,13 +609,17 @@ directory.
 **Decision** (the user's, refined after the sixth review of #44): the verifier fails on
 a missing or empty file, or on a file more than 10% smaller than the same file in the
 previous release's listing; a file that genuinely shrank can be allowed more, by name,
-for one run (User Story 7, FR-031 to FR-033). Read as: a file below 90% of its previous
+for one run (User Story 7, FR-031 to FR-033; carried-over files, FR-035). Read as: a file below 90% of its previous
 size fails; the test is `size × 100 < listed × (100 − p)` in whole numbers, so a file
 exactly 10% smaller passes.
 
 - **Matching**: a listing line names a file by its path under the download directory:
   `downloads/<path>` as the download job writes it, or `./<path>`. The file is looked up
   by that path, so files in subfolders (`biomart/…`) are compared with their own line.
+  A line with any other prefix is malformed, and a listing that names none of the
+  expected files fails (seventh review): otherwise a renamed folder would make every
+  file "new" and pass, which is how today's check has never fired. #52's insertion
+  check refuses such lines too.
 - **Nothing to compare**: a file not in the listing (new this release), or listed at 0
   bytes, passes if present.
 - **The listing is named, never found**: a required option, `--previous_listing
@@ -608,13 +629,17 @@ exactly 10% smaller passes.
   directory, which in a run by hand could be the release's own listing, so that every
   file matched itself. `Jenkinsfile-Downloads` copies the previous listing to
   `previous_files_and_sizes.txt` and passes that, so it is never confused with the
-  listing the job writes later.
+  listing the job writes later. When that listing names `downloads/carried_over.txt`,
+  the job also copies it, as `previous_carried_over.txt`, and passes
+  `--previous_carried_over` (FR-035).
 - **A bad listing fails**: a listing that cannot be read, or has a line that is not a
   size and a path, fails the verifier, saying so; so does a repeated path. Today any of
   these either throws or compares against nothing.
 - **A file allowed to shrink more**: `--allow_decrease <path>=<p>`, repeatable, `p` a
-  whole number from 0 to 99, for the file at `<path>` under the download directory;
-  every other file keeps 10%. `Jenkinsfile-Downloads` passes them from a new job
+  whole number from 0 to 99 (below 10 is stricter), for the file at `<path>` under the
+  download directory, which must be an expected file, given once; every other file
+  keeps 10%. `Jenkinsfile-Downloads` checks each pair against `^[^=[:space:]]+=[0-9]{1,2}$`
+  and quotes it before passing it on. `Jenkinsfile-Downloads` passes them from a new job
   parameter, `ALLOWED_DECREASES` (`<path>=<p>` pairs separated by spaces, empty by
   default), so a release with a file that genuinely shrank runs the job again allowing
   that file only, once it has been looked into; the release notes record each

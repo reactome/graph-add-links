@@ -110,21 +110,33 @@ carried over from an older one, nor two releases in a row (spec, Assumptions, "A
 download that keeps failing"). With `folder=s3://reactome/private/releases/<N-1>/add_links/downloads/data`:
 
 ```bash
+set -e
 aws s3 cp "$folder/files_and_sizes.txt" listed.txt
 grep -E ' downloads/zinc_uniprot_ortholog\.(txt|csv)$' listed.txt
-aws s3 cp "$folder/carried_over.txt" - 2>/dev/null | grep zinc_uniprot_ortholog
+if grep -q ' downloads/carried_over\.txt$' listed.txt; then
+  aws s3 cp "$folder/carried_over.txt" previous_carried_over.txt
+  grep zinc_uniprot_ortholog previous_carried_over.txt || echo "neither carried over"
+fi
 for f in zinc_uniprot_ortholog.txt zinc_uniprot_ortholog.csv; do
   aws s3 cp "$folder/$f" "downloads/$f"
+  aws s3 cp "$older/$f" "older/$f" || echo "no <N-2> copy of $f"
+  aws s3 ls "$folder/$f"
 done
 stat --printf='%s %n\n' downloads/zinc_uniprot_ortholog.*
-sha256sum downloads/zinc_uniprot_ortholog.*
+sha256sum downloads/zinc_uniprot_ortholog.* older/zinc_uniprot_ortholog.*
 ```
 
-Expected: the listing names both files, the sizes match it, and `carried_over.txt`
-(if there is one) names neither. Once User Story 6 has merged, run the pair counter
-on them too. Record in the pull request the sizes, row counts and SHA-256. If they
-qualify, the release carries them over through `downloads/carried_over.txt` (T077,
-T078; contracts/cli.md, "Download step"), which the summary lists under "Carried over
+with `older` the same folder for release `<N-2>`. Expected: the listing names both
+files and the sizes match it; if the listing names `carried_over.txt`, it names
+neither file (a `carried_over.txt` the listing does not name is a leftover from an
+earlier build and is ignored); each file's SHA-256 differs from `<N-2>`'s and its S3
+time falls on `<N-1>`'s download build, so it was really downloaded then (before
+this feature a carry-over was silent). Run `ZincFileFormat.checkFile` on both files
+(a small scratch test that calls it, not committed), so a saved CAPTCHA page does not
+qualify. Once User Story 6 has merged, run the pair counter on them
+too. Record in the pull request the sizes, row counts and SHA-256. If they
+qualify and User Story 2 and T078 have merged, the release carries them over through
+`downloads/carried_over.txt` (T077, T078; contracts/cli.md, "Download step"), which the summary lists under "Carried over
 (not downloaded)". If not, the release skips the two resources (spec, Assumptions,
 "ZINC15"). Do not touch the files to make them look fresh.
 

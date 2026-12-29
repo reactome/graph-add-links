@@ -75,3 +75,9 @@
   exception, its own pull request); the ZINC15 assumption follows it; User Story 3's
   "today" corrected. The decisions are the user's, under Clarifications.
   Re-checked: 16/16.
+- 2026-12-28: after the seventh, agent review of #44: FR-035 (the verifier checks
+  `carried_over.txt` against the previous release) added; FR-032 and FR-033 amended
+  (allowances 0 to 99 named as such, unknown prefixes and a listing naming no expected
+  file fail, allowances for unknown or repeated paths refused); FR-034 waits for User
+  Story 2; a skipped resource is restored only after the insertion job. The decisions
+  are the user's, under Clarifications. Re-checked: 16/16.

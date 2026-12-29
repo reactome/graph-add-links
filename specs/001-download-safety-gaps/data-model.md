@@ -47,7 +47,7 @@ What the run report holds for each resource asked for, by stage.
 | attempts | integer | Downloads only: 1 to 4 (R5). |
 | reason | string | For `FAILED` and `NOT_RUN`: the last failure, passed through `SafeMessages.describe` (no query strings, user info or credentials, FR-017). |
 | freshFiles | list of local file names | Downloads only: the resource's files that existed before the download and whose modification time it did not change, i.e. were skipped as fresh (FR-006). Found by `RunCommand` comparing modification times, so no retriever changes. |
-| carriedOverFiles | list of (local file name, release) | Downloads only: the resource's files named in `carried_over.txt`, which were not downloaded (FR-034). Not in `freshFiles`. A missing file or a SHA-256 that differs from the line makes the outcome `FAILED`. |
+| carriedOverFiles | list of (local file name, release) | Downloads only: the resource's files named in `carried_over.txt`, which were not downloaded (FR-034); `RunCommand` reads the file once and matches it against the resource's `localName`s. Not in `freshFiles`. A missing file or a SHA-256 that differs from the line makes the outcome `FAILED`. |
 
 A download skipped because its file is fresh (under 3 whole days old, the code's
 `fileAge.toDays() > 2` rule) counts as `SUCCEEDED`, and its file is listed in

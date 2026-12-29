@@ -7,7 +7,7 @@ What the release team and Jenkins can rely on after this feature. Options are un
 
 | Status | When |
 |---|---|
-| 0 | Every resource asked for was downloaded (or was fresh) and/or inserted, as asked. Also `-h` and `-l`. |
+| 0 | Every resource asked for was downloaded (or was fresh, or carried over) and/or inserted, as asked. Also `-h` and `-l`. |
 | 1 | At least one resource failed to download after 4 attempts, or was refused or failed when processed or inserted, or was not inserted because its download failed in this run. |
 | 2 | Usage error: an unknown or repeated `-r` name, or an option the command line does not accept (nothing was run). |
 | 3 | Unexpected error: an exception the run did not handle. |
@@ -78,14 +78,16 @@ list after it is exactly what `-l` prints.)
   - a moved URL or changed format: fix it in a reviewed pull request, run the job
     again;
   - a server that is down: run the job again later;
-  - still down when the release cannot wait: carry the file over from the previous
-    release, if that release's `files_and_sizes.txt` names it with the same size, its
+  - still down when the release cannot wait, once User Story 2 has merged (before
+    that, skip it): carry the file over from the previous release, if that release's `files_and_sizes.txt` names it with the same size, its
     `carried_over.txt` does not name it (never two releases in a row), and it passes
     the pair counter once User Story 6 has one. Copy it into the download job's
     `downloads` folder, add `<path> <release> <sha256>` (tab-separated) to
-    `downloads/carried_over.txt`, and run the job again;
+    `downloads/carried_over.txt`, and run the job again. The verifier checks the line
+    against the previous release's listing and `carried_over.txt` (FR-035);
   - otherwise: remove the resource from `identifier-resources.json` for this release,
-    in a reviewed pull request, and restore it afterwards.
+    in a reviewed pull request, and restore it only after this release's insertion job
+    has finished.
 
   Record in the release notes the resource, the reason, the route and, for a
   carried-over file, its release of origin, size and SHA-256; open an issue for each
@@ -148,7 +150,8 @@ research R20):
 ```text
 java -jar graph-add-links-verifier-jar-with-dependencies.jar \
   --download_directory downloads -r <release> \
-  --previous_listing previous_files_and_sizes.txt [--allow_decrease <path>=<p> ...]
+  --previous_listing previous_files_and_sizes.txt \
+  [--previous_carried_over previous_carried_over.txt] [--allow_decrease <path>=<p> ...]
 ```
 
 - `--previous_listing` is required: the previous release's `files_and_sizes.txt`,
@@ -161,15 +164,25 @@ java -jar graph-add-links-verifier-jar-with-dependencies.jar \
     for a file given `--allow_decrease <path>=<p>` ("TOO SMALL", with both sizes, the
     decrease and its percentage). It fails when `size × 100 < listed × (100 − p)`, in
     whole numbers, so exactly 10% smaller passes;
-  - the listing cannot be read, repeats a path, or has a line that is not a size and a
-    path (the line is quoted);
-  - a file exists but its size cannot be read.
+  - the listing cannot be read, repeats a path, has a line that is not a size and a
+    path under `downloads/` or `./` (the line is quoted), or names none of the expected
+    files;
+  - a file exists but its size cannot be read;
+  - `downloads/carried_over.txt` exists and a line in it is not `<path> <release>
+    <sha256>`, names a path that is not an expected file, a release other than `-r`
+    minus 1, a file whose size is not exactly its previous listing size or whose SHA-256
+    differs, or a file `--previous_carried_over` also names ("CARRIED OVER", with the
+    reason); or the previous listing names `downloads/carried_over.txt` and
+    `--previous_carried_over` was not given (FR-035).
 - A listing line names a file as `downloads/<path>` (as the download job writes it) or
   `./<path>`, and is compared with `<path>` under `--download_directory`. A file no line
-  names, or one listed at 0 bytes, is not size-checked.
-- `--allow_decrease` is repeatable; `p` is a whole number from 0 to 99. A value that is
-  not `<path>=<p>` with such a `p` exits 2 with the usage text, before anything is
-  checked.
+  names, one listed at 0 bytes, and `carried_over.txt` itself are not size-checked.
+- `--allow_decrease` is repeatable; `p` is a whole number from 0 to 99 (below 10 makes
+  that file's check stricter). A value that is not `<path>=<p>` with such a `p`, a path
+  that is not an expected file, or a path given twice exits 2 with the usage text,
+  before anything is checked.
+- `--previous_carried_over` names the previous release's `carried_over.txt`, which the
+  job copies from S3 when the previous listing names `downloads/carried_over.txt`.
 - Exits 0, printing "All graph-add-links files downloaded successfully!", otherwise.
 - In Jenkins the allowances come from the download job's `ALLOWED_DECREASES` parameter
   (`<path>=<p>` pairs separated by spaces, empty by default); the release notes record
@@ -196,6 +209,7 @@ Carried over (not downloaded):
 
 Each section after the first line is printed only when it has entries. A run where
 every resource succeeded still prints "Not downloaded, file fresh" when any download
-was skipped as fresh, so a file put in place by hand or carried over is always shown.
+was skipped as fresh, and "Carried over (not downloaded)" when any file was carried
+over, so a file put in place by hand or carried over is always shown.
 
 Reasons never contain query strings, user info, API keys or passwords.
