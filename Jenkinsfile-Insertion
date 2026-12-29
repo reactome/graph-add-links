@@ -71,10 +71,11 @@ pipeline{
 					}
 					sh "aws s3 --no-progress cp --recursive --exclude ${downloadsListing} ${s3Downloads} ${addlinksFolder}/"
 
-					// The upload to S3 never deletes, so the folder can also hold files from earlier download runs
+					// The upload to S3 never deletes a data file, so the folder can also hold files from earlier download runs
 					// of this release that the last run no longer had. Only the files the last run listed are kept,
 					// and each must be there with its listed size. Sizes do not prove a file's content: the download
-					// job uploads the listing only after all the files, so a listing in S3 means its upload finished.
+					// job removes the old listing before uploading and the new one after all the files, so a
+					// listing in S3 means its upload finished, unless this run copied it before that removal.
 					// A file the download job's own "downloads" folder kept from an earlier, failed build is listed,
 					// and so inserted, like any other.
 					def matched = downloadsMatchListing(addlinksFolder, downloadsListing)
