@@ -13,7 +13,12 @@ Reactome. A download that may be stale, truncated or an error page is refused, n
 inserted: a retriever checks what it received (status, type, the columns its
 processor reads) and fails with a clear message rather than leaving an older or
 broken file to be used. A resource that cannot be refreshed is reported, not
-silently carried over. *Not yet true everywhere:* the shared `BasicFileRetriever`
+silently carried over. The one exception is an explicit carry-over: when a resource
+cannot be refreshed for a release, the release manager may reuse the file the previous
+release downloaded and listed, never two releases in a row, once it passes the checks
+that resource's processing makes; the run shows it as carried over, never as fresh, and
+the carry-over is recorded beside the release's downloads and in its release notes.
+*Not yet true everywhere:* the shared `BasicFileRetriever`
 checks no status or content type, so an error page served with a 200 would be saved.
 Only some retrievers (Pharos, BioMart) check the HTTP status, and HGNC's processor
 checks its columns once the file is saved.
@@ -57,4 +62,4 @@ amendment is a pull request that changes this file, says why, and bumps the vers
 (MAJOR for a removed or redefined principle, MINOR for a new one, PATCH for
 wording).
 
-**Version**: 0.1.0 (draft) | **Ratified**: not yet | **Last Amended**: 2026-12-21
+**Version**: 1.0.0 (draft) | **Ratified**: not yet | **Last Amended**: 2026-12-28
