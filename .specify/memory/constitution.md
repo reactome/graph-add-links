@@ -15,8 +15,9 @@ processor reads) and fails with a clear message rather than leaving an older or
 broken file to be used. A resource that cannot be refreshed is reported, not
 silently carried over. The one exception is an explicit carry-over: when a resource
 cannot be refreshed for a release, the release manager may reuse the file the previous
-release downloaded and listed, never two releases in a row, once it passes the checks
-that resource's processing makes; the run shows it as carried over, never as fresh, and
+release downloaded and listed, never two releases in a row, once it maps at least the
+minimum number of links set for that resource and passes the checks its processing
+makes; the run shows it as carried over, never as fresh, and
 the carry-over is recorded beside the release's downloads and in its release notes.
 *Not yet true everywhere:* the shared `BasicFileRetriever`
 checks no status or content type, so an error page served with a 200 would be saved.
@@ -60,6 +61,7 @@ checks the change against these principles.
 These principles take precedence over other practice in this repository. An
 amendment is a pull request that changes this file, says why, and bumps the version
 (MAJOR for a removed or redefined principle, MINOR for a new one, PATCH for
-wording).
+wording). Until it is ratified, the version stays below 1.0.0 and any amendment
+bumps the MINOR version; ratifying it makes it 1.0.0.
 
-**Version**: 1.0.0 (draft) | **Ratified**: not yet | **Last Amended**: 2026-12-28
+**Version**: 0.2.0 (draft) | **Ratified**: not yet | **Last Amended**: 2026-12-29
