@@ -398,9 +398,9 @@ still apply within one run (a manual `-d -i`).
   format in a reviewed pull request, or waiting out a short outage, the release manager
   carries the file over from the previous release if its `files_and_sizes.txt` names
   it with the same size, the previous release did not carry it over itself, and it
-  passes the resource's checks (the pair counter, once User Story 6 has it); otherwise
+  passes the resource's checks (at least its minimum with the pair counter, User Story 6a); otherwise
   skips the resource for that release. Each is recorded in the release notes and an
-  issue. Constitution I is amended to allow this (1.0.0, its own pull request).
+  issue. Constitution I is amended to allow this (0.2.0, its own pull request).
   - **Why not "a fresh copy"**: the first version of this procedure relied on the
     copy being under 3 whole days old. It is not: the AWS CLI sets a downloaded file's
     modification time to the S3 object's (`ProvideLastModifiedTimeSubscriber`,
@@ -457,8 +457,9 @@ still apply within one run (a manual `-d -i`).
   - **Not before User Story 2** (seventh review): today `Main` logs a failed download
     and exits 0 (`Main.java:136-152`, `:85`), so a carried-over file whose SHA-256
     differs, or a file copied in without a line, would pass unseen. Carry-over is used
-    only once User Story 2, FR-034 (T078, after T018 and T020) and FR-035 (T081) have
-    merged; until then the resource is skipped.
+    only once User Story 2, User Story 6a's check (T054 to T057, a minimum of 1; review of
+    #54), FR-034 (T078, after T018 and T020) and FR-035 (T081) have merged; until then the
+    resource is skipped.
   - **Who reports it** (seventh review): `RunCommand` reads `carried_over.txt` once
     and records as `carriedOverFiles` each of a resource's files named there;
     `SingleRetriever` only skips and checks. Both, and the verifier, read the record

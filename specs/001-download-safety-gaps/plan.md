@@ -53,8 +53,8 @@ The approach, from [research.md](./research.md):
   The verifier checks each such line against the previous release's listing, its
   `carried_over.txt` and its `downloaded.txt`, the record of what it really downloaded
   (FR-035, FR-036), and fails any file this release neither downloaded nor declared
-  carried over (FR-037). Carry-over is used only once US2, FR-034 and FR-035 have merged, and
-  needs constitution 1.0.0 (principle I's exception), in its own pull request.
+  carried over (FR-037). Carry-over is used only once US2, US6a's check (a minimum of 1), FR-034 and FR-035 have merged, and
+  needs constitution 0.2.0 (principle I's exception), in its own pull request.
 
 ## Technical Context
 
@@ -95,7 +95,7 @@ The constitution is version 0.1.0 (draft).
 
 | Principle | Check | Before research | After design |
 |---|---|---|---|
-| I. A wrong link is worse than a missing one | Error pages, cut-short bodies, partial files and files that map too little are refused; a resource that could not be refreshed is reported and not inserted in that run. | Pass (it is the feature's goal) | Pass, with stated limits: <ul><li>a body ended only by closing the connection can't be detected (R2), and an error answer that is neither HTML nor empty is caught only by the minimum pair count (US6), which notices only a loss of more than about half the pairs;</li><li>the principle's "type" check is now made for the shared download (HTML refused), but per-resource column checks stay partial;</li><li>Guide to Pharmacology and ZINC delete their old file before downloading (R3), deliberately;</li><li>a carried-over file (FR-034) is the explicit exception principle I gains in constitution 1.0.0, which must merge first: recorded, checked by SHA-256, never two releases in a row, never shown as fresh.</li></ul> |
+| I. A wrong link is worse than a missing one | Error pages, cut-short bodies, partial files and files that map too little are refused; a resource that could not be refreshed is reported and not inserted in that run. | Pass (it is the feature's goal) | Pass, with stated limits: <ul><li>a body ended only by closing the connection can't be detected (R2), and an error answer that is neither HTML nor empty is caught only by the minimum pair count (US6), which notices only a loss of more than about half the pairs;</li><li>the principle's "type" check is now made for the shared download (HTML refused), but per-resource column checks stay partial;</li><li>Guide to Pharmacology and ZINC delete their old file before downloading (R3), deliberately;</li><li>a carried-over file (FR-034) is the explicit exception principle I gains in constitution 0.2.0, which must merge first: recorded, checked by SHA-256, mapping at least the resource's minimum (US6a), never two releases in a row, never shown as fresh.</li></ul> |
 | II. Each resource stands on its own | Shared code changes (`transferResponseBody` check, `writeLocalFile` move, central pair check) affect every resource, and this plan says so and tests the shared path. Failures are recorded per resource; one resource's failure no longer stops the others' insertion. Parallel downloads write the report safely (R4); same-file locking is unchanged. | Pass | Pass |
 | III. Tests prove the change | Every story has unit tests with fakes or a local server ([quickstart.md](./quickstart.md) §1), each seen to fail without its change; live checks are listed in §4. | Pass | Pass |
 | IV. Credentials stay out of the repository | New messages give host and path only; `SafeMessages.describe` strips query strings and user info from every reason in the summary; an existing message that printed a full (possibly signed) URL is fixed (R12). | Pass | Pass |
@@ -188,7 +188,7 @@ gets the adversarial review in CLAUDE.md.
 
 This design pull request, #44, merges after the constitution amendment, #54: its
 carry-over design (FR-034 to FR-036) and its Constitution Check (principle I) rely on
-constitution 1.0.0. If #54 is changed or refused, #44's carry-over parts change with it.
+constitution 0.2.0. If #54 is changed or refused, #44's carry-over parts change with it.
 
 0. **ZINC15** (#38): remove the 6 resources that check listings, in a small pull
    request reverted when #38 is fixed; unless ZINC gives automated access, skip the
@@ -196,8 +196,9 @@ constitution 1.0.0. If #54 is changed or refused, #44's carry-over parts change 
    verifier's check that every file is accounted for (T083).
    Before the next release: their missing files already stop it. Carry-over itself
    (T077, T078) comes after US2 (1), US7 (0b, whose T081 brings the record parser) and
-   the constitution amendment (T079): before US2 a failed download still exits 0, so a
-   bad carried-over file would pass unseen. Until all have merged, a resource that
+   the constitution amendment (T079), and its use in a release also waits for US6a (5):
+   before US2 a failed download still exits 0, so a bad carried-over file would pass
+   unseen, and before US6a about 40 resources accept a file that maps nothing. Until all have merged, a resource that
    cannot be downloaded is skipped.
 0b. **US7, the download verifier.** Independent of the rest; before the next release.
    Needs the verifier-size run (quickstart §2) before merging, and #52 merged first

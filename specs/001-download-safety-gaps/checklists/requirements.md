@@ -71,7 +71,7 @@
   FR-032 (integer test, per-file allowances) and FR-033 (the listing only from a
   required option) amended, FR-034 (carried-over files) added; the procedure for a
   download that keeps failing narrowed to carrying over the previous release's file,
-  once, recorded in `carried_over.txt`, which needs constitution 1.0.0 (principle I's
+  once, recorded in `carried_over.txt`, which needs constitution 0.2.0 (principle I's
   exception, its own pull request); the ZINC15 assumption follows it; User Story 3's
   "today" corrected. The decisions are the user's, under Clarifications.
   Re-checked: 16/16.
@@ -105,3 +105,8 @@
   skipped or refused the resource; scripts use `S3_RELEASE_DIRECTORY_URL`; #44 merges
   after #54. The release number for `downloaded.txt` comes from `config.properties`
   (`releaseNumber`), the user's choice over a command-line option.
+- 2026-12-29: after the reviews of #54 at 3c538a9: carry-over also waits for User Story
+  6a's check (a minimum of 1 for every resource; FR-034, the procedure, the delivery
+  order); the carry-over's "resource's checks" are that minimum and the resource's
+  processing, with no "before that" case; the constitution amendment is 0.2.0, not
+  1.0.0. Re-checked: 16/16.

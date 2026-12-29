@@ -144,7 +144,7 @@ From the sixth adversarial review of #44 (agent, on 2b9c1ee):
 
 - Q: Carrying a file over conflicts with constitution I ("a download that may be stale
   is refused, never inserted"). Keep it or drop it? → A: Keep it, and amend principle I
-  in its own pull request (constitution 1.0.0, #54): an
+  in its own pull request (constitution 0.2.0, #54): an
   explicit carry-over of the file the previous release downloaded and listed, never two
   releases in a row, once it passes the resource's checks, shown as carried over and
   recorded (Assumptions, "A download that keeps failing"; FR-034).
@@ -200,6 +200,17 @@ From the re-review of #44 at d33af7f (adamjohnwright, written with Claude):
   needed only when this release carries a file over (FR-035), what the record proves
   and how it is written (FR-036), and the Jenkins details and merge order in T074 and
   the dependencies.
+
+From the reviews of #54 (the constitution amendment) at 3c538a9 (adamjohnwright,
+written with Claude):
+
+- Q: "Once it passes the checks that resource's processing makes" means no check at
+  all for the roughly 40 resources that accept an empty map today. Carry over before
+  User Story 6? → A: No. Carry-over waits for User Story 6a's check, a minimum of at
+  least one link for every resource, as well as User Story 2, FR-034 and FR-035; until
+  then a resource that cannot be downloaded is skipped (FR-034).
+- Q: Constitution 1.0.0 reads as ratified beside "draft / Ratified: not yet". → A: The
+  amendment is 0.2.0; ratification is separate.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -715,8 +726,8 @@ and that a file allowed a larger decrease by name passes while the others keep 1
   the top of the download directory, whatever its age, and MUST fail its resource when
   such a file is missing or its SHA-256 is not the one recorded there. The run summary
   MUST list each carried-over file, with the release it came from, under its own
-  heading, never as fresh. Carry-over is available only once User Story 2, FR-034 (T078) and FR-035 (T081) have merged,
-  so that such a failure fails the download job and the record is checked; until then
+  heading, never as fresh. Carry-over is available only once User Story 2, User Story 6a's check (T054 to T057: a minimum of 1 for every resource), FR-034 (T078) and FR-035 (T081) have merged,
+  so that such a failure fails the download job, the record is checked and the file maps at least one link; until then
   a resource that cannot be downloaded is skipped.
 
 **Found by the reviews of #44**
@@ -806,7 +817,7 @@ and that a file allowed a larger decrease by name passes while the others keep 1
   unambiguous was considered and not chosen.
 - **Stale file and insertions**: when a download fails, inserting the resource from its
   older file is treated as "silently carried over" (constitution I) and is not done.
-  The one exception is an explicit carry-over, under constitution 1.0.0 ("A download
+  The one exception is an explicit carry-over, under constitution 0.2.0 ("A download
   that keeps failing", below). Running insertions alone (`-i` without `-d`) still uses
   whatever file is there, as today.
 - **Error pages served with success**: an HTML page served with status 200 is refused
@@ -863,10 +874,11 @@ and that a file allowed a larger decrease by name passes while the others keep 1
     repository; the failed build's `downloads` folder is still there, so files under 3
     whole days old are not fetched again; after a longer wait every file is);
   - if its server is down, runs the download job again later;
-  - if it is still down when the release cannot wait, and User Story 2, FR-034 (T078) and FR-035 (T081) have merged
-    (before that, today's run logs a failed download and exits 0, so a mismatched
-    carried-over file would pass unseen), carries the file over from the previous
-    release, if all of these hold (constitution I, as amended in 1.0.0):
+  - if it is still down when the release cannot wait, and User Story 2, User Story 6a's check (T054 to T057: a minimum of 1 for every resource), FR-034 (T078) and FR-035 (T081) have merged
+    (before User Story 2, today's run logs a failed download and exits 0, so a mismatched
+    carried-over file would pass unseen; before User Story 6a, about 40 resources accept a
+    file that maps nothing), carries the file over from the previous
+    release, if all of these hold (constitution I, as amended in 0.2.0):
     - the previous release's `files_and_sizes.txt` names the file with the size of the
       copy in its S3 folder, so it is the file that release used, not a leftover;
     - the previous release did not carry it over itself (its `carried_over.txt`, if
@@ -880,10 +892,9 @@ and that a file allowed a larger decrease by name passes while the others keep 1
       downloaded and then refused passes FR-035), and such a file is refused again at
       insertion, so this is not silent, but the release manager checks it first rather
       than carry over a file already known to be bad;
-    - it passes the resource's checks: once User Story 6's counter exists, it maps at
-      least the resource's minimum (`IdentifierPairCounter`); before that, the
-      resource's own processing at insertion is the only check, and the release notes
-      say so.
+    - it passes the resource's checks: it maps at least the resource's minimum, counted
+      with `IdentifierPairCounter` (User Story 6a sets 1 for every resource, User Story
+      6b the measured minimums), and passes the resource's own processing at insertion.
 
     The release manager copies it into the download job's `downloads` folder, adds a
     line for it to `downloads/carried_over.txt` (its path under `downloads`, the release

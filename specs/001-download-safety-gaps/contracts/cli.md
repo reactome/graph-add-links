@@ -87,14 +87,14 @@ list after it is exactly what `-l` prints.)
   - a moved URL or changed format: fix it in a reviewed pull request, run the job
     again;
   - a server that is down: run the job again later;
-  - still down when the release cannot wait, once User Story 2, FR-034 (T078) and
-    FR-035 (T081) have merged (before that, skip it): carry the file over from the
+  - still down when the release cannot wait, once User Story 2, User Story 6a's check
+    (T054 to T057), FR-034 (T078) and FR-035 (T081) have merged (before that, skip it): carry the file over from the
     previous release, if that release's `files_and_sizes.txt` names it with the same
     size, its `carried_over.txt` does not name it (never two releases in a row), its
     `downloaded.txt` names it with the same SHA-256 (a release without one cannot be
     carried over from), the previous release's notes do not record the resource as
-    skipped or refused at insertion (the verifier cannot see that), and it passes the
-    pair counter once User Story 6 has one. Copy it into the download job's
+    skipped or refused at insertion (the verifier cannot see that), and it maps at least
+    the resource's minimum with the pair counter (User Story 6a). Copy it into the download job's
     `downloads` folder, add `<path> <release> <sha256>` (tab-separated) to
     `downloads/carried_over.txt`, and run the job again. The verifier checks the line
     against the previous release's listing, `carried_over.txt` and `downloaded.txt`
