@@ -71,6 +71,7 @@ team waits to hear from ZINC about automated access. Both before the next releas
 - [ ] T007 Remove ZincBiogenic, ZincFDAApproved, ZincInvestigational, ZincMetabolites, ZincPredictionsPurchasable and ZincWorldDrugs from `src/main/resources/identifier-resources.json`, keeping their classes; change the count in `src/test/java/org/reactome/utils/zinc/ZincRetrieverConfigurationTest.java` from 8 to 2; where `src/test/java/org/reactome/utils/zinc/ZincFileProcessorHelperTest.java` or `ZincBasicFileRetrieverTest.java` read one of them from the configuration, give them that entry another way; remove them from the resource list in `README.md`, with a note pointing at #38; `mvn test` passes
 - [ ] T008 Comment on #38 with what was removed, why (research R15), that the release team has asked ZINC for automated access (an API key or an FTP server), and that restoring them is reverting this pull request once ZINC15 can be downloaded without a CAPTCHA
 - [ ] T022 Unless ZINC has given automated access by then: before the next release's download run, try once the old-file route (quickstart §2, "ZINC15 old files") and record the result in the pull request; then document in `README.md` how, until #38 is fixed, the release team either puts the old `zinc_uniprot_ortholog.txt` and `zinc_uniprot_ortholog.csv` (the last good copies, from an earlier release's S3 `add_links/downloads/data/` folder) in the download job's `downloads` folder before each download run and records in the release notes the release they came from and each file's size and SHA-256, or, as a last resort, removes ZincTarget and ZincSubstances from `src/main/resources/identifier-resources.json` in a reviewed pull request for that release (spec Assumptions, "ZINC15"; research R15); say the same in the pull request's description. If ZINC gives automated access first, replace this task with one that uses it
+- [ ] T077 Document in `README.md`, with T022 (or on its own if ZINC gives automated access first), what the release manager does when a download keeps failing in the Jenkins download job: fix a moved URL or format in a reviewed pull request; rerun after a short outage; otherwise carry over the last good copy of each failed file from the newest release's S3 folder that has it, or, if none has it, skip the resource for that release in a reviewed pull request; and what to record in the release notes and the issue to open (spec Assumptions, "A download that keeps failing"; contracts/cli.md, "Download step"). ZINC15's route (T022) is this procedure applied to two resources
 
 ---
 
@@ -311,7 +312,7 @@ task named, and that pull request's own review checks it.
 ### Phase dependencies
 
 - **Setup (Phase 1)**: none. T001 and T002 can run at once.
-- **ZINC15 (Phase 2b)**: none. T007 and T008 are their own pull request; T022 is done, or replaced by automated access, before the next release.
+- **ZINC15 (Phase 2b)**: none. T007 and T008 are their own pull request; T022 and T077 are done (T022 possibly replaced by automated access) before the next release.
 - **Foundational (Phase 2)**: none; blocks US1 and US2 (they use `SafeMessages`).
 - **US2 (Phase 3)**: after Phase 2. Blocks US3 and US6, which change `RunCommand`.
 - **US1 (Phase 4)**: after US2, whose pull request brings Phase 2 (`SafeMessages`). T031 (the survey) before merging.

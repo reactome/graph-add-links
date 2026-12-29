@@ -64,5 +64,6 @@
 - 2026-12-28: after a review of #44 (finding H1): User Story 7 (the download verifier),
   FR-031 to FR-033 and SC-010 added; User Story 2's story text narrowed to what it adds
   beyond the verifier; the ZINC15 assumption changed to waiting on ZINC for automated
-  access, with old files or skipping as the fallback. The decisions are the user's,
-  under Clarifications. Re-checked: 16/16.
+  access, with old files or skipping as the fallback; and (finding H2) the procedure for
+  a download that keeps failing at release time added as an assumption and edge case.
+  The decisions are the user's, under Clarifications. Re-checked: 16/16.

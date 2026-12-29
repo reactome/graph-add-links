@@ -392,6 +392,20 @@ still apply within one run (a manual `-d -i`).
 - **Recovery in Jenkins**: restore the failed resource's backup and resume from it. A
   resumed insertion copies the downloads from S3 again, so it inserts what the
   download job last uploaded.
+- **A download that keeps failing** (decided 2026-12-28 by the user, from finding H2 of
+  a review of #44): the release manager, after fixing a moved URL or format in a
+  reviewed pull request, or waiting out a short outage, carries over the last good copy
+  of each failed file from the newest release's S3 folder that has it, and skips the
+  resource for that release only if none does; each carried-over or skipped resource
+  is recorded in the release notes (with, for a file, its release of origin, size and
+  SHA-256) and in an issue. The copy is fresh, so it is not fetched; being the same
+  file, it passes the verifier (R20) and the minimum pair count (R11). Checked: every
+  retriever reaches `SingleRetriever.downloadFileIfNeeded`, which checks freshness
+  before downloading (`SingleRetriever.java:29-40`), the BioMart ones behind EnsEMBL
+  and OtherIdentifiers included; ZINC and Guide to Pharmacology add a format check
+  (`ZincBasicFileRetriever.java:37-38`, `GuideToPharmacologyFileRetriever.java:72-73`)
+  and delete the old file only when they download. The full procedure is in the spec
+  (Assumptions, "A download that keeps failing") and contracts/cli.md.
 - **Recovery from a manual `-d -i` run**: there is no per-resource backup, so take a
   backup of the whole graph first and restore it whole after a failed insertion.
 - **A resource refused by the pair check, or that fails at insertion every time**

@@ -67,6 +67,22 @@ list after it is exactly what `-l` prints.)
   also have an overall limit (research R17).
 - Every log line and reason about a failed attempt goes through the same redaction as
   the summary: no query strings or user info.
+- A download that keeps failing in the Jenkins download job (spec, Assumptions, "A
+  download that keeps failing"; research R15). The release manager decides:
+  - a moved URL or changed format: fix it in a reviewed pull request, run the job
+    again;
+  - a server that is down: run the job again later;
+  - still down when the release cannot wait: copy the last good copy of each failed
+    file from the newest release's S3 folder that has it
+    (`<release>/add_links/downloads/data/<localName>`) into the download job's
+    `downloads` folder, and run the job again: the file is skipped as fresh and listed
+    so, and passes the verifier and the minimum;
+  - no release has it: remove the resource from `identifier-resources.json` for this
+    release, in a reviewed pull request, and restore it afterwards.
+
+  Record in the release notes the resource, the reason, the route and, for a
+  carried-over file, its release of origin, size and SHA-256; open an issue for each
+  resource carried over or skipped.
 - No file is ever seen partly written; a failed download leaves no `.part` file behind.
 
 ## Insert step (`-i`)

@@ -292,6 +292,12 @@ downloading them by hand. US2's story text now says what it adds beyond the veri
 and the ZINC15 work (T022 moved to Phase 2b) is due before the next release rather
 than before US2.
 
+From the same review (finding H2), the user decided what happens when a resource's
+download keeps failing at release time: after fixing a moved URL or waiting out a
+short outage, the release manager carries over the last good file from an earlier
+release, or skips the resource if no release has it, and records it (spec, Assumptions,
+"A download that keeps failing"; T077 documents it in the README).
+
 ## Open issues this feature covers
 
 | Issue | Covered by | Closed by this feature? |

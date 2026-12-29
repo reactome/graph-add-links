@@ -126,6 +126,16 @@ Jenkins runs after every download (research R20).
   a last resort, skips the two resources. This replaces downloading them by hand
   (Assumptions, "ZINC15").
 
+From the same review (finding H2): no way was written down to finish a release when a
+resource other than ZINC keeps failing to download.
+
+- Q: When a resource still cannot be downloaded at release time because its server is
+  down (not because its URL moved), what does the release do by default? → A: Use the
+  last release's file if an earlier release's S3 folder has it; skip the resource for
+  that release only if none does (Assumptions, "A download that keeps failing").
+- Q: Who decides to carry a file over or skip a resource? → A: The release manager,
+  who records it in the release notes and an issue.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The users are the release team who run the pipeline (by hand or from Jenkins) before
@@ -424,6 +434,9 @@ and that a different percentage given as an option moves the limit.
   ZINC15 listings at insertion are removed; for the other 2 the release uses ZINC's
   automated access if it comes, or else the old files or, as a last resort, skips them
   (Assumptions, "ZINC15").
+- A resource whose server stays down through the release window: the release manager
+  carries over its last good file, or skips it if no earlier release has one
+  (Assumptions, "A download that keeps failing").
 - A file that shrinks by more than 10% between releases fails the verifier even if it
   is right; the release team looks into it, and either reruns the download or runs the
   download job again with a larger percentage, a job parameter, for that release
@@ -703,6 +716,33 @@ and that a different percentage given as an option moves the limit.
     and their size and SHA-256; the run summary lists downloads skipped as fresh
     (FR-006); and the two resources' minimums are set from the files the release uses
     (User Story 6).
+- **A download that keeps failing** (decided 2026-12-28, from finding H2 of a review of
+  #44): when a resource's download fails in the Jenkins download job, the release
+  manager reads the reason in the log (in the run's summary once User Story 2 has
+  merged) and:
+  - if its URL moved or its format changed, fixes `identifier-resources.json` or the
+    code in a reviewed pull request and runs the download job again (it builds from the
+    repository; the failed build's `downloads` folder is still there, so fresh files
+    are not fetched again);
+  - if its server is down, runs the download job again later;
+  - if it is still down when the release cannot wait, carries over the last good copy
+    of each failed file, from the newest release's S3 folder that has it, into the
+    download job's `downloads` folder, and runs the job again. The copy is under 3 whole
+    days old, so it is not fetched and the summary lists it as fresh; it is the same
+    file as before, so the verifier and the minimum pair count pass it, and the
+    insertion job takes it from the listing. Every retriever checks freshness before
+    downloading; ZINC and Guide to Pharmacology also check the format, which a valid
+    old file passes;
+  - if no release has the file, skips the resource for that release, removing it from
+    `identifier-resources.json` in a reviewed pull request, and restores it afterwards.
+
+  The release manager decides, and records in the release notes the resource, the
+  reason, the route taken and, for a carried-over file, the release it came from (the
+  one first downloaded, if it was carried over before), its size and its SHA-256, and
+  opens an issue for each resource carried over or skipped. Carrying a file over
+  breaks no principle when recorded so: it is not "silently carried over"
+  (constitution I). ZINC15 follows the same procedure while it waits for automated
+  access ("ZINC15", above).
 - **ComplexPortal SARS** (#45): its resources fail at insertion and stop the
   insertion job, as they already do today; resuming after them works, as they are not
   last.
