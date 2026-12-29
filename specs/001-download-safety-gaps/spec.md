@@ -144,7 +144,7 @@ From the sixth adversarial review of #44 (agent, on 2b9c1ee):
 
 - Q: Carrying a file over conflicts with constitution I ("a download that may be stale
   is refused, never inserted"). Keep it or drop it? → A: Keep it, and amend principle I
-  in its own pull request (constitution 1.0.0, branch `constitution-carry-over`): an
+  in its own pull request (constitution 1.0.0, #54): an
   explicit carry-over of the file the previous release downloaded and listed, never two
   releases in a row, once it passes the resource's checks, shown as carried over and
   recorded (Assumptions, "A download that keeps failing"; FR-034).

@@ -325,6 +325,10 @@ alternative.
 
 ## R15. The release pipeline (decided 2026-12-25)
 
+Line numbers in `Jenkinsfile-Insertion` and `Jenkinsfile-Downloads` below are as #52
+(branch `insertion-downloads-folder`) leaves them, since US2 merges after it (T023);
+on `main` they differ.
+
 **Finding** (review of #44): production never runs `-d -i` together.
 `Jenkinsfile-Downloads:37` runs `--downloads` only, then the download verifier, which
 fails the job when a file is missing (R20). `Jenkinsfile-Insertion` refuses to

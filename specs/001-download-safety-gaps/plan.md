@@ -225,78 +225,12 @@ Found during research and made in the spec on 2026-12-24, with the user's agreem
 - **SC-008**: met by one central check tested once with fakes plus a test that every
   resource has a minimum (R10), rather than separate tests per resource.
 
-## Changes made after the adversarial review of #44
+## Changes after review
 
-Recorded in the spec's Clarifications (session 2026-12-25) and in #44's description.
-The two decisions were the user's: a failed download stops the release (R15), and the
-shared download refuses HTML (R1). Added: FR-025 to FR-028, R15 to R18. Corrected:
-which processors already refuse an empty map (R10), COSMIC's signed URL is already
-redacted (R12), Pharos does not use the shared download (R3), the freshness rule, and
-`-l`'s exact header (contracts/cli.md).
-
-## Changes made after the second, third and fourth reviews of #44
-
-Recorded, finding by finding, in the spec's Clarifications and in #44's description.
-
-## Change made on 2026-12-27
-
-The user answered the open question about the insertion job's files: nothing creates
-`addlinks-downloads-v<release>.tar.gz`; it is a holdover from the old insertion job.
-`Jenkinsfile-Insertion` is changed in its own pull request (#52, branch
-`insertion-downloads-folder`, task T023) to copy the download job's files from S3 into
-its workspace's `downloads` folder, the `downloadDirectory` in its `Config` file,
-afresh on every run, a resumed one included, keeping only the files the download
-job's last run listed (from #52's review), and its archive stage sets
-`addlinksFolder` to `downloads`. The recovery in R15 and contracts/cli.md is rewritten
-to match, and the fifth review's notes on T023 are applied (tasks.md).
-
-## Change made on 2026-12-28
-
-A review of #44 (finding H1) found the spec left out the download verifier that
-`Jenkinsfile-Downloads` runs after every download (R20). Checked against the code: it
-fails on a missing file, but its size check never matches a file, because it looks
-files up by bare name while the listing names them `downloads/<path>`. The user's
-decisions: the verifier fails on a missing file or one more than 10% smaller than in
-the previous release, by default (new User Story 7); and for ZincTarget and
-ZincSubstances, the release team has asked ZINC for automated access, failing which
-the release uses the old files or, as a last resort, skips them, instead of
-downloading them by hand. US2's story text now says what it adds beyond the verifier,
-and the ZINC15 work (T022 moved to Phase 2b) is due before the next release rather
-than before US2.
-
-From the same review (finding H2), the user decided what happens when a resource's
-download keeps failing at release time: after fixing a moved URL or waiting out a
-short outage, the release manager carries over the last good file from an earlier
-release, or skips the resource if no release has it, and records it (narrowed by the
-sixth review, below) (spec, Assumptions,
-"A download that keeps failing"; T077 documents it in the README).
-
-Finding M1: recovery option (c) said to upload a good file to S3 by hand, which #52's
-listing check refuses. The user's decision: a good file goes through the download
-job instead (restore the listed files from S3, replace the refused resource's files,
-run the job again), so it is verified and listed (R15, contracts/cli.md).
-
-Finding M3 (process): the fifth review's notes, parked in tasks.md, are applied and
-the notes section removed (T028 labelled US1 and its previous copies back-dated; T014
-and T018's fresh-file timing; each redirect hop in the quickstart's hand check; the
-UniProt batch timing in R9 and R17; the parallel-work and MVP sections; R15's ZINC
-line number). The periodic review and the CLAUDE.md sentence it made stale move to
-their own pull request, so this one changes only `specs/`.
-
-
-A sixth, agent review of #44, at `2b9c1ee`, checked these fixes. It found that the
-carry-over above would have shown an old file as fresh (a file the AWS CLI copies
-keeps its S3 time) and conflicts with constitution principle I. The user's
-decisions: keep carry-over and amend principle I in its own pull request
-(constitution 1.0.0, T079); carry over only the previous release's file, as it
-listed it, never two releases in a row, recorded in `downloads/carried_over.txt`
-(FR-034, T078); allow a larger decrease per file rather than for every file
-(`--allow_decrease`, `ALLOWED_DECREASES`); and require the previous listing as an
-option, removing the verifier's S3 fallback (FR-033). Also: the verifier fails on an
-empty file and uses integer arithmetic; it gains an `exitStatusFor` seam; a file
-that shrank is deleted and downloaded again; R18's signature; US3's text; and line
-numbers in `Jenkinsfile-Insertion` labelled as #52's. The review history before
-2026-12-27 is in #44's description.
+#44 was reviewed several times while in design (adversarial agent reviews and a
+posted review). Each finding, the decision taken on it (the user's, where one was
+needed) and the commit that dealt with it are in #44's description; the decisions
+themselves are in the spec's Clarifications and in the documents above.
 
 ## Open issues this feature covers
 
