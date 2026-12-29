@@ -179,4 +179,8 @@ Not downloaded, file fresh:
   ZincTarget      zinc_uniprot_ortholog.txt
 ```
 
+Each section after the first line is printed only when it has entries. A run where
+every resource succeeded still prints "Not downloaded, file fresh" when any download
+was skipped as fresh, so a file put in place by hand or carried over is always shown.
+
 Reasons never contain query strings, user info, API keys or passwords.

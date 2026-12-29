@@ -71,9 +71,13 @@ INSERT:    download FAILED in this run           -> NOT_RUN
 Holds every resource outcome for one run; safe to write from parallel downloads
 (R4); read once all downloads, or all insertions, have finished.
 
-- **Summary** (logged once at the end, FR-006): attempts per resource stated, then one
-  line per `FAILED` or `NOT_RUN` resource with its stage and reason. Nothing is printed
-  for a run where all succeeded beyond a one-line "all N resources succeeded".
+- **Summary** (logged once at the end, FR-006), as in contracts/cli.md, "Final
+  summary": the line "Run finished: X of N resources succeeded."; then one line per
+  `FAILED` resource with its stage, attempts and reason; then the `NOT_RUN` resources;
+  then each file in a resource's `freshFiles`. A section is printed only when it has
+  entries, so a run where every resource succeeded and nothing was skipped as fresh
+  prints the first line only, and one where every resource succeeded but some files
+  were fresh still lists them (hand-placed or carried-over files are visible).
 - **Exit status** (FR-007): 1 if any outcome is `FAILED` or `NOT_RUN`, else 0. See
   [contracts/cli.md](./contracts/cli.md).
 
