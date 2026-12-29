@@ -120,12 +120,14 @@ Refusing COSMIC: cosmic_genes.tsv maps 812 identifier pairs (minimum 9300)
     - lower its minimum in a pull request, if it genuinely shrank. The insertion job
       builds from the repository, so the release takes everything else merged by
       then, and the pull request gets the full review first;
-    - get a good file into the download job's S3 folder, by running the download
-      job again or uploading the file by hand, then resume from the resource: the
-      resumed job copies it (research R15). A finished download job deleted its
-      `downloads` folder, so its rerun fetches everything; only if a download job
-      that failed left that folder behind, delete the bad file from it first, or the
-      rerun skips it as fresh.
+    - get a good file through the download job, then resume from the resource: the
+      resumed job copies it (research R15, option c). Not by uploading it to S3 by
+      hand: the insertion job refuses a file whose size its listing does not give. In
+      the download job's workspace: copy back from this release's S3 folder the files
+      its `files_and_sizes.txt` lists, so the rerun does not fetch them all again;
+      delete the refused resource's files and put a good file in their place, or leave
+      them out if the source has been fixed; run the download job again, which
+      verifies the files and uploads a new listing after them.
 - `-i` alone inserts whatever files are on disk, as today: that is the deliberate way to
   insert an existing file.
 

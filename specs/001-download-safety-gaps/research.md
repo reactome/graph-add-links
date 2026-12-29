@@ -422,14 +422,25 @@ still apply within one run (a manual `-d -i`).
     insertion job builds the jar from the repository (`Jenkinsfile-Insertion:111`), so
     the release then takes everything else merged by then; the pull request gets the
     full CLAUDE.md review while the release waits;
-  - (c) gets a good file into the download job's S3 folder, then resumes from the
-    resource: the resumed job copies it. Either the download job is run again, which
-    uploads every file again (a finished download job deleted its `downloads`
-    folder, so a rerun starts empty and fetches everything, and old ZINC15 files, if
-    the release uses them, must be put back), or the good file is uploaded by hand to the
-    same S3 folder. Only if a download job that failed left its `downloads` folder
-    behind does the bad file need deleting from it first, or the rerun skips it as
-    fresh.
+  - (c) gets a good file through the download job (decided 2026-12-28 by the user, from
+    finding M1 of a review of #44), then resumes from the resource: the resumed job
+    copies it. A file uploaded to S3 by hand would not work: since #52 the insertion
+    job's setup fails on any file whose size differs from the download job's
+    `files_and_sizes.txt`, and editing that listing by hand would let the file skip
+    the verifier and become the next release's baseline. So, in the download job's
+    workspace:
+    1. a finished download job deleted its `downloads` folder, so a rerun would fetch
+       every resource again (hours, for the UniProt files). Copy back from this
+       release's S3 folder only the files its `files_and_sizes.txt` lists, not leftovers
+       from earlier runs (`while read -r size path; do aws s3 cp
+       "<folder>/${path#downloads/}" "$path"; done < files_and_sizes.txt`). The copies
+       are fresh, so the rerun does not fetch them;
+    2. delete the refused resource's files, then either put a good file in their place
+       (one carried over from an earlier release, as in "A download that keeps
+       failing", or one obtained some other way, recorded the same way) or leave them
+       out so the rerun fetches them, if the source has been fixed;
+    3. run the download job again: its verifier checks every file against the previous
+       release, and it writes and uploads a new listing after the files.
 
 **Alternatives**: a failed-resources list archived by the download job, which `-i`
 would refuse, with the download job marked unstable; or a separate spec for the

@@ -298,6 +298,11 @@ short outage, the release manager carries over the last good file from an earlie
 release, or skips the resource if no release has it, and records it (spec, Assumptions,
 "A download that keeps failing"; T077 documents it in the README).
 
+Finding M1: recovery option (c) said to upload a good file to S3 by hand, which #52's
+listing check refuses. The user's decision: a good file goes through the download
+job instead (restore the listed files from S3, replace the refused resource's files,
+run the job again), so it is verified and listed (R15, contracts/cli.md).
+
 ## Open issues this feature covers
 
 | Issue | Covered by | Closed by this feature? |
