@@ -88,14 +88,14 @@ team waits to hear from ZINC about automated access. Both before the next releas
 - [ ] T011 [US2] Add to `src/test/java/org/reactome/run/RunCommandTest.java`, with a fake wait that records what it is asked for (FR-029, research R19): a resource that always fails is waited for 1, 5 and 15 minutes in that order before attempts 2, 3 and 4; a resource that succeeded is never waited for; each wait is logged with the resources it is for; and the production wait list is exactly 1, 5 and 15 minutes. Each attempt's log line passes through `SafeMessages.describe` (a failing URL with a query string does not appear in the log)
 - [ ] T012 [P] [US2] Write `src/test/java/org/reactome/MainTest.java`: `Main.exitStatusFor(String[] args, ToIntFunction<Main> run)` returns the run's status for good arguments; 2 for real arguments JCommander refuses (`--nope`), with the usage text on standard error and the run never called; 3 for a run that throws, with the exception logged (research R18)
 - [ ] T013 [P] [US2] Write `src/test/java/org/reactome/run/ResourceFactoryTest.java`: for every resource in `identifier-resources.json`, the retriever, processor and creator class names resolve to classes that exist, with the constructors `Main` uses today (including the PharmacoDB, OMIM, CTDGene, EnsEMBL and OtherIdentifiers cases); nothing is constructed that reads the network or a graph database
-- [ ] T014 [US2] Add to `src/test/java/org/reactome/run/RunCommandTest.java`: a resource whose retriever throws after its first file is `FAILED` as a whole and not inserted (spec Edge Cases: several files); a resource whose existing file a successful download leaves unchanged is listed in `freshFiles`, and one whose file it rewrites is not (FR-006)
+- [ ] T014 [US2] Add to `src/test/java/org/reactome/run/RunCommandTest.java`: a resource whose retriever throws after its first file is `FAILED` as a whole and not inserted (spec Edge Cases: several files); a resource whose existing file a successful download leaves unchanged is listed in `freshFiles`, and one whose file it rewrites is not, with that file back-dated first so the case does not depend on timestamp resolution (FR-006)
 - [ ] T015 [P] [US2] Write `src/test/java/org/reactome/referencecreators/WriteResultCheckTest.java` with the mocked session in `src/test/java/org/reactome/graphdb/MockGraphDatabaseSession.java`: each write the creators send (`DatabaseIdentifierReferenceCreator`, `ReferenceSequenceReferenceCreator`, `OtherIdentifiersCreator`, `GraphNode.insertNode`) has its result consumed, and a write that fails throws from that creator, not from the next query (FR-028, research R16)
 
 ### Implementation for User Story 2
 
 - [ ] T016 [US2] Implement `src/main/java/org/reactome/run/RunReport.java`: thread-safe outcomes (`ConcurrentHashMap`, research R4) per `data-model.md` Resource outcome (stage, status, attempts, reason, freshFiles) and Run report (summary, exit status), so T009 passes
 - [ ] T017 [US2] Add `src/main/java/org/reactome/run/ResourceFactory.java`: finds a resource's retriever, processor and creator by name, moving the reflection and the special cases (PharmacoDB, OMIM, CTDGene, EnsEMBL, OtherIdentifiers) out of `src/main/java/org/reactome/Main.java` unchanged in behaviour, so T013 passes
-- [ ] T018 [US2] Implement `src/main/java/org/reactome/run/RunCommand.java`: downloads in parallel with 4 attempts (research R5) and, before each retry, the wait from the list it is given (research R19), recording each attempt in `RunReport` and logging it through `SafeMessages.describe`, and recording as `freshFiles` each of the resource's local files that existed before a successful download and whose modification time it did not change; insertions one resource at a time, skipping any whose download failed in this run and recording any exception without stopping (FR-024); returns the exit status per `contracts/cli.md` "Exit status" (0 or 1); so T010, T011 and T014 pass
+- [ ] T018 [US2] Implement `src/main/java/org/reactome/run/RunCommand.java`: downloads in parallel with 4 attempts (research R5) and, before each retry, the wait from the list it is given (research R19), recording each attempt in `RunReport` and logging it through `SafeMessages.describe`, and recording as `freshFiles` each of the resource's local files that existed before a successful download and whose modification time it did not change, the "before" times taken once, before the first attempt (a resource sharing a `localName` with one downloaded earlier in the run is then reported fresh, which is acceptable); insertions one resource at a time, skipping any whose download failed in this run and recording any exception without stopping (FR-024); returns the exit status per `contracts/cli.md` "Exit status" (0 or 1); so T010, T011 and T014 pass
 - [ ] T019 [US2] In `src/main/java/org/reactome/referencecreators/DatabaseIdentifierReferenceCreator.java`, `src/main/java/org/reactome/referencecreators/ReferenceSequenceReferenceCreator.java`, `src/main/java/org/reactome/resource/otheridentifiers/OtherIdentifiersCreator.java` and `src/main/java/org/reactome/graphnodes/GraphNode.java`, call `consume()` on every write result; add a close method to `src/main/java/org/reactome/graphdb/ReactomeGraphDatabase.java` that `RunCommand` calls before returning; so T015 passes
 - [ ] T020 [US2] Reduce `src/main/java/org/reactome/Main.java` to parsing arguments, calling `RunCommand`, logging the summary and calling `System.exit` with its status; remove the `LinkedHashSet` retry code. Add `static int exitStatusFor(String[] args, ToIntFunction<Main> run)`, which parses the arguments with JCommander, returns 2 on a `ParameterException` after printing the usage text to standard error, and logs any exception the run did not handle and returns 3 (research R18, contracts/cli.md "Exit status"), so T012 passes
 - [ ] T021 [US2] Document the exit statuses, the waits between attempts and the summary in `README.md`
@@ -118,7 +118,7 @@ team waits to hear from ZINC about automated access. Both before the next releas
 - [ ] T026 [P] [US1] Write `src/test/java/org/reactome/retrievers/TruncatedChunkedResponseTest.java` with a raw `java.net.ServerSocket` server that sends a chunked 200 and closes inside a chunk, and one that closes before the final zero-length chunk: the download fails and the existing file is unchanged (research R2; this proves the JDK behaviour the plan relies on)
 - [ ] T027 [US1] Add to `src/test/java/org/reactome/retrievers/BasicFileRetrieverResponseTest.java` a body shorter than its `Content-Length` whose URL has a query string: the failure message has no query string (research R12)
 
-- [ ] T028 [P] [US1] Write `src/test/java/org/reactome/resource/pharmacodb/PharmacoDBFileRetrieverTest.java`, with a local server through a package-private `PharmacoDBFileRetriever` constructor taking the downloadables (add it): the real two-file retriever fails when its second file answers 204 (today it saves an empty file), and leaves that file's previous copy unchanged (spec Edge Cases: several files)
+- [ ] T028 [P] [US1] Write `src/test/java/org/reactome/resource/pharmacodb/PharmacoDBFileRetrieverTest.java`, with a local server through a package-private `PharmacoDBFileRetriever` constructor taking the downloadables (add it): the real two-file retriever fails when its second file answers 204 (today it saves an empty file), and leaves that file's previous copy unchanged (spec Edge Cases: several files). Make the previous copies at least 3 days old, or the fresh-file rule skips the download and the test passes on today's code
 ### Implementation for User Story 1
 
 - [ ] T029 [US1] Add a private `checkFileResponse` (not `checkResponse`, which ZINC and GtoPdb already declare privately) at the start of `transferResponseBody` in `src/main/java/org/reactome/retrievers/BasicFileRetriever.java`: any status but 200 throws `HttpStatusException`; a 3xx message uses `SafeMessages.describeRedirect` (host only); and refuses a `Content-Type` containing `html` unless `getDownloadable().isHtmlExpected()`; `downloadFile` sends `Accept: */*` instead of the header that prefers `text/html` (research R1, #32); so T024 passes
@@ -267,46 +267,6 @@ depend on the other stories and goes in before the next release.
 
 ---
 
-## Notes from the fifth review of #44 (apply in the named task's pull request)
-
-The fifth review (of commit 92a0fb2) found nothing that would insert wrong links or
-stop the release as designed. By the stop rule agreed for #44, its findings are not
-fixed in the design pull request; each is applied by the pull request that does the
-task named, and that pull request's own review checks it.
-
-- **T023** (medium), applied 2026-12-27: make it a merge gate for US2, not just an
-  issue. T023 is now the gate, and the `Jenkinsfile-Insertion` change makes the
-  insertion job read only the files the download job uploaded.
-- **T023** (medium), settled 2026-12-27: a resumed insertion must not reuse an old
-  copy of the downloads. The changed insertion job copies them afresh on every run,
-  a resumed one included, so there is no rule left to restore.
-- **T028** (medium): it is a US1 test; label it US1 in plan.md's tree and in quickstart
-  §1 (it is under row 2, which is US2). Make the previous copy at least 3 days old, or
-  the fresh-file rule skips the download and the test passes on today's code.
-- **T016, T018** (low): add `freshFiles` to the fields T016 records (applied 2026-12-28 with M2 of a later review). In T018, take the "before"
-  snapshot once, before the first attempt, not per attempt; a resource that shares a
-  `localName` with one downloaded earlier in the run is reported fresh, which is
-  acceptable but say so. In T014, back-date the existing file so the "rewrites" case
-  does not depend on timestamp resolution.
-- **T023** (low), applied 2026-12-27: in contracts/cli.md, move the "skipped because fresh" bullet
-  below the paragraph on Guide to Pharmacology and ZINC exceptions it now splits.
-- **T023** (low), applied 2026-12-27: "delete the bad file first, or a rerun skips it as fresh" holds for a
-  manual run or a download job that failed before archiving; a finished download job
-  deletes `downloads/`, so a rerun starts empty. Say which.
-- **T023** (low), applied 2026-12-27: finishing the insertion job by hand after skipping the last resource
-  leaves the build marked failed (nothing found downstream reads it) and the last
-  `graph.db.before.addlinks.<resource>.<release>` dump on disk; say both.
-- **T031** (low): the hand `curl` in quickstart §2 cannot show a 308 in the
-  middle of a chain or an `http`→`https`→`http` chain; also record each hop with
-  `curl -sIL`, or rely on the survey run itself.
-- **T046** (low): with `--max-time 60` on submit and status, their connect timeout is
-  in effect 60 seconds; one try of a batch is about 17–18 minutes, not 16. Correct R9
-  and R17.
-- **Here** (low): the "Parallel opportunities" list still has US5 in parallel with US1,
-  and the MVP section leaves out Phase 2b; US5 comes after US1 and Phase 2b before US2.
-- **T022** (low, older text): research R15 cites `ZincFileProcessorHelper.java:281-284`
-  for the CAPTCHA failure; a CAPTCHA redirect throws at line 330.
-
 ## Dependencies and execution order
 
 ### Phase dependencies
@@ -333,7 +293,7 @@ Tests first, seen failing; then the main code; then documentation. A task that s
 - T001, T002 (Setup).
 - T004 with any US4 or US5 work.
 - Within each story, every task marked [P] (the test tasks) can be written at once.
-- Whole stories in parallel after Phase 2 and US2: US1, US3, US5, US4 by different people; US6 after US2.
+- Whole stories in parallel after Phase 2 and US2: US1, US3 and US4 by different people; US5 after US1; US6 after US2. Phase 2b and US7 are independent of all of these and can go at any time, before the next release.
 
 ## Parallel example: User Story 2
 
@@ -355,6 +315,8 @@ Then:     T044 (move writeLocalFile) → T045 and T046 (different files; once T0
 
 Phase 1, Phase 2, then User Story 2: from then on a failed download or insertion fails
 the run and is named in the summary, which is what Jenkins needs to stop a bad release.
+Phase 2b (ZINC15) and User Story 7 (the verifier) are not part of the MVP's code, but
+both are due before the next release, whatever else has merged.
 Stop and check it on the release server (quickstart §4, step 3) before going on.
 
 ### Incremental delivery

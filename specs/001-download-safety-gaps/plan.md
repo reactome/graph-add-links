@@ -154,7 +154,7 @@ src/test/java/org/reactome/
 ├── retrievers/BasicFileRetrieverResponseTest.java     # new: statuses, redirect, HTML; TruncatedChunkedResponseTest.java: cut-short chunked body
 ├── retrievers/SingleRetrieverWriteTest.java           # new: stale .part clean-up, permissions
 ├── resource/flybase/, pharostargets/, pharosligands/ # timeout tests; FlyBase listing status
-├── resource/pharmacodb/PharmacoDBFileRetrieverTest.java   # new: a real two-file retriever against a local server
+├── resource/pharmacodb/PharmacoDBFileRetrieverTest.java   # new: a real two-file retriever against a local server (US1)
 ├── utils/zinc/ZincRetrieverConfigurationTest.java     # changed: 2 ZINC15 resources, not 8
 ├── retrievers/UniProtMapperRetrieverTest.java, SelfReferringUniProtRetrieverTest.java   # new
 ├── utils/SafeMessagesTest.java                        # new
@@ -302,6 +302,13 @@ Finding M1: recovery option (c) said to upload a good file to S3 by hand, which 
 listing check refuses. The user's decision: a good file goes through the download
 job instead (restore the listed files from S3, replace the refused resource's files,
 run the job again), so it is verified and listed (R15, contracts/cli.md).
+
+Finding M3 (process): the fifth review's notes, parked in tasks.md, are applied and
+the notes section removed (T028 labelled US1 and its previous copies back-dated; T014
+and T018's fresh-file timing; each redirect hop in the quickstart's hand check; the
+UniProt batch timing in R9 and R17; the parallel-work and MVP sections; R15's ZINC
+line number). The periodic review and the CLAUDE.md sentence it made stale move to
+their own pull request, so this one changes only `specs/`.
 
 ## Open issues this feature covers
 

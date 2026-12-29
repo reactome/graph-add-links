@@ -192,8 +192,11 @@ attempt fails. The waits are a list the retriever takes, so tests pass zeros.
 **Time limits**: today the 5-minute job limit counts only the time spent sleeping
 between status polls (`UniProtMapperRetriever.java:98-118`), so slow polls stretch it.
 It is measured by the clock instead. The submit and status requests get
-`--max-time 60`, the results request `--max-time 600`. One try of a batch is then at
-most about 16 minutes, and a batch that fails all 4 tries costs about an hour of an
+`--max-time 60`, the results request `--max-time 600`; for the first two, the
+60-second limit also caps connecting, so their `--connect-timeout 120` (R17) never
+comes into play. One try of a batch is then at most about 17–18 minutes (a minute to
+submit, the 5-minute job wait plus up to a minute for its last status request, and 10
+for the results), and a batch that fails all 4 tries costs a little over an hour of an
 attempt; a UniProt that is slow everywhere still makes the run slow, which the summary
 and the logs show.
 
@@ -344,7 +347,7 @@ still apply within one run (a manual `-d -i`).
 - **ZINC15** (#38): the 8 ZINC15 resources fail every download, so their files are
   missing and the verifier already stops the release (R20). The 6 that also check each
   ZINC15 listing while processing (`ZincFileProcessorHelper`, which fails behind the
-  CAPTCHA, `ZincFileProcessorHelper.java:281-284`) would also fail at insertion every
+  CAPTCHA, `ZincFileProcessorHelper.java:330-333`, where a CAPTCHA redirect throws) would also fail at insertion every
   release, and one of them, ZincWorldDrugs, is last in the insertion job's sorted order
   (`Main.java:125-129`), so the job could never finish. They are removed from
   `identifier-resources.json` in a pull request that merges before the next release;
@@ -481,8 +484,9 @@ download step, and so the summary and the exit status, forever. Issue #31 asks f
 
 **Decision**: two minutes to connect and two minutes between reads, as
 `BasicFileRetriever` already uses, for FlyBase and Pharos; for each UniProt curl call
-`--connect-timeout 120`, with `--max-time 60` on the submit and status requests and
-`--max-time 600` on the results request (R9). A timeout is a failed attempt like any
+`--connect-timeout 120`, with `--max-time 60` on the submit and status requests (which
+in effect also limits their connecting to 60 seconds) and `--max-time 600` on the
+results request (R9). A timeout is a failed attempt like any
 other.
 The FlyBase and Pharos timeouts are fields the tests can set to a second, so the
 "never answers" tests run quickly; there are tests for FlyBase, PharosTargets and
