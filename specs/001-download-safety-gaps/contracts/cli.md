@@ -1,7 +1,9 @@
 # Contract: command line behaviour
 
 What the release team and Jenkins can rely on after this feature. Options are unchanged
-(`-c`, `-d`, `-i`, `-r`, `-l`, `-h`); what changes is checking, reporting and exit status.
+(`-c`, `-d`, `-i`, `-r`, `-l`, `-h`) but for one addition, `--release_number <N>`, which
+`--downloads` requires once FR-036 is built (without it, exit 2); what changes is
+checking, reporting and exit status.
 
 ## Exit status
 
@@ -9,7 +11,7 @@ What the release team and Jenkins can rely on after this feature. Options are un
 |---|---|
 | 0 | Every resource asked for was downloaded (or was fresh, or carried over) and/or inserted, as asked. Also `-h` and `-l`. |
 | 1 | At least one resource failed to download after 4 attempts, or was refused or failed when processed or inserted, or was not inserted because its download failed in this run. |
-| 2 | Usage error: an unknown or repeated `-r` name, or an option the command line does not accept (nothing was run). |
+| 2 | Usage error: an unknown or repeated `-r` name, `--downloads` without `--release_number`, or an option the command line does not accept (nothing was run). |
 | 3 | Unexpected error: an exception the run did not handle. |
 
 In production (the Jenkins download job), status 1 fails the job before its review and
@@ -59,7 +61,8 @@ list after it is exactly what `-l` prints.)
   failure leaves no file; ZINC deletes an old file it finds invalid.
 - A download skipped because its file is fresh (under 3 whole days old) counts as
   succeeded and is listed in the summary as fresh, so a file put in place by hand is
-  visible.
+  visible. In Jenkins the verifier fails such a file unless this release's
+  `downloaded.txt` or `carried_over.txt` accounts for it (FR-037).
 - A file named in `carried_over.txt` at the top of the download directory (one line
   per file: its path under the download directory, the release it came from and its
   SHA-256, separated by tabs) is never downloaded, whatever its age; the run logs
@@ -69,9 +72,9 @@ list after it is exactly what `-l` prints.)
   names); only the verifier does, so remove a leftover `carried_over.txt` before a run
   by hand.
 - Each file actually downloaded gets a line in `downloaded.txt` at the top of the
-  download directory (its path, SHA-256 and the UTC time, tab-separated), appended, so
-  the record survives reruns within a release; a fresh or carried-over file gets none
-  (FR-036).
+  download directory (its path, the release from `--release_number`, its SHA-256 and
+  the UTC time, tab-separated), appended, so the record survives reruns within a
+  release; a fresh, carried-over or failed file gets none (FR-036).
 - A UniProt-mapped download fails when a batch still fails after 3 more tries (10, 30
   and 90 seconds apart), including a batch whose results cannot be parsed (research
   R9); accessions UniProt could not map are logged, not a failure.
@@ -184,10 +187,13 @@ java -jar graph-add-links-verifier-jar-with-dependencies.jar \
     other than `-r` minus 1, a file the previous listing does not name or lists at 0
     bytes, a file whose size is not exactly its previous listing size or whose SHA-256
     differs, a file `--previous_carried_over` also names, or a file
-    `--previous_downloaded` does not name with the same SHA-256 ("CARRIED OVER", with
-    the reason); or the previous listing names `carried_over.txt` or `downloaded.txt`
-    (as `downloads/<name>` or `./<name>`) and the matching option was not given
-    (FR-035). With no previous `downloaded.txt` at all, every carried-over file fails
+    `--previous_downloaded` does not name with release `-r` minus 1 and the same
+    SHA-256 ("CARRIED OVER", with the reason); or this release has a `carried_over.txt`,
+    the previous listing names `carried_over.txt` or `downloaded.txt` (as
+    `downloads/<name>` or `./<name>`), and the matching option was not given (FR-035);
+  - an expected file is present but neither named in this release's `downloaded.txt`
+    with release `-r` and its SHA-256 (the last line for its path) nor in
+    `carried_over.txt` ("NOT ACCOUNTED FOR"; FR-037). With no previous `downloaded.txt` at all, every carried-over file fails
     ("not recorded as downloaded by release R").
 - A listing line names a file as `downloads/<path>` (as the download job writes it) or
   `./<path>`, and is compared with `<path>` under `--download_directory`. A file no line
@@ -199,7 +205,8 @@ java -jar graph-add-links-verifier-jar-with-dependencies.jar \
   before anything is checked.
 - `--previous_carried_over` and `--previous_downloaded` name the previous release's
   `carried_over.txt` and `downloaded.txt`, which the job copies from S3 (after removing
-  any copy a previous build left) when the previous listing names them.
+  any copy a previous build left) when this release has a `carried_over.txt` and the
+  previous listing names them.
 - Exits 0, printing "All graph-add-links files downloaded successfully!", otherwise.
 - In Jenkins the allowances come from the download job's `ALLOWED_DECREASES` parameter
   (`<path>=<p>` pairs separated by spaces, empty by default); the release notes record

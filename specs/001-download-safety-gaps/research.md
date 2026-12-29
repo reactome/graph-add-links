@@ -430,10 +430,19 @@ still apply within one run (a manual `-d -i`).
   - **The previous release downloaded it** (eighth review): `carried_over.txt` records
     only carry-overs made through it; a file put in place by hand, or carried over
     silently before this feature, leaves no trace. So the download step appends each
-    file it really downloads to `downloads/downloaded.txt` (path, SHA-256, UTC time;
-    FR-036), kept across reruns of the job within a release (the folder survives until
-    the archive stage), and the verifier requires the previous release's
-    `downloaded.txt` to name a carried-over file with the same SHA-256 (FR-035). A
+    file it really downloads to `downloads/downloaded.txt` (path, release, SHA-256, UTC
+    time; FR-036), kept across reruns of the job within a release (the folder survives
+    until the archive stage), and the verifier requires the previous release's
+    `downloaded.txt` to name a carried-over file with that release and the same SHA-256
+    (FR-035).
+  - **Every file accounted for** (re-review at d33af7f): checking only the lines in
+    `carried_over.txt` let an undeclared carry-over through, a file copied from S3 and
+    touched, restored from the wrong release, or left in the workspace, shown as fresh.
+    So the verifier fails every expected file that this release's `downloaded.txt`
+    does not name with release `-r` and its SHA-256, and `carried_over.txt` does not
+    name (FR-037). The release is in each line because the download folder can outlive
+    a release in a Jenkins workspace whose build failed before archiving; the download
+    step learns it from `--release_number`, as `config.properties` has none. A
     list of fresh files was rejected: a rerun within a release makes a file it really
     downloaded look fresh. A release before FR-036 has no record, and nothing else can
     stand for one (ninth review, checked in the code): `Main` logs "Downloading X"
@@ -631,7 +640,7 @@ directory.
 **Decision** (the user's, refined after the sixth review of #44): the verifier fails on
 a missing or empty file, or on a file more than 10% smaller than the same file in the
 previous release's listing; a file that genuinely shrank can be allowed more, by name,
-for one run (User Story 7, FR-031 to FR-033; carried-over files, FR-035). Read as: a file below 90% of its previous
+for one run (User Story 7, FR-031 to FR-033; carried-over files, FR-035; every file accounted for, FR-037). Read as: a file below 90% of its previous
 size fails; the test is `size × 100 < listed × (100 − p)` in whole numbers, so a file
 exactly 10% smaller passes.
 

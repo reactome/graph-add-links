@@ -185,6 +185,21 @@ From the ninth adversarial review of #44 (agent, on fac1e59):
   next release, ZincTarget and ZincSubstances are skipped unless ZINC gives automated
   access.
 
+From the re-review of #44 at d33af7f (adamjohnwright, written with Claude):
+
+- Q: A file carried over without a `carried_over.txt` line (copied from S3 and
+  touched, restored from the wrong release, or left in the workspace) passed every
+  check and showed as fresh. How is it caught? → A: The verifier fails every expected
+  file that this release neither downloaded (a `downloaded.txt` line naming this
+  release, with its SHA-256) nor declared carried over (FR-037). To make that
+  possible, each `downloaded.txt` line names its release, given to the download step
+  by a new `--release_number` option (FR-036).
+- Q: The ninth review's notes, parked in tasks, contradicted the spec. → A: They are
+  now requirements: the release in each record line (FR-036), the previous records
+  needed only when this release carries a file over (FR-035), what the record proves
+  and how it is written (FR-036), and the Jenkins details and merge order in T074 and
+  the dependencies.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The users are the release team who run the pipeline (by hand or from Jenkins) before
@@ -504,7 +519,10 @@ and that a file allowed a larger decrease by name passes while the others keep 1
   again, or runs the job again allowing that file, by name, a larger decrease, which
   the release notes record (User Story 7).
 - A file put in place by hand, under 3 whole days old, is not downloaded and counts as
-  fresh; the run summary lists every download skipped as fresh, so this is visible.
+  fresh; the run summary lists every download skipped as fresh. In the Jenkins download
+  job the verifier then fails it, as nothing in this release's `downloaded.txt` or
+  `carried_over.txt` accounts for it (FR-037). A run by hand has no verifier, so there
+  the summary is the only sign.
 - If the resource the insertion job refuses is the last in its order, there is nothing
   to resume from; the job is finished by hand (contracts/cli.md, recovery).
 - A file whose pairs pass the minimum but whose source identifiers match nothing in
@@ -656,18 +674,32 @@ and that a file allowed a larger decrease by name passes while the others keep 1
   other than the one before `-r`; names a file the previous listing does not name, or
   lists at 0 bytes, or whose size is not exactly its size in the previous listing, or
   whose SHA-256 differs from the line; names a file that the previous release's
-  `carried_over.txt` also names (never two releases in a row); or names a file the
-  previous release's `downloaded.txt` (FR-036) does not name with the same SHA-256,
-  including when the previous release has no `downloaded.txt` (it ran before FR-036):
-  a file can be carried over only from a release that recorded downloading those
-  bytes. When the previous listing names `carried_over.txt` or `downloaded.txt` (as
-  `downloads/<name>` or `./<name>`), the verifier MUST be given that file and MUST fail
-  without it.
+  `carried_over.txt` also names (never two releases in a row); or names a file whose
+  last line in the previous release's `downloaded.txt` (FR-036) does not name that
+  release and the same SHA-256, including when the previous release has no
+  `downloaded.txt` (it ran before FR-036): a file can be carried over only from a
+  release that recorded downloading those bytes. When this release has a
+  `carried_over.txt` and the previous listing names `carried_over.txt` or
+  `downloaded.txt` (as `downloads/<name>` or `./<name>`), the verifier MUST be given
+  that file and MUST fail without it; with no carry-over it needs neither, so a lost
+  copy in S3 does not stop later releases.
+- **FR-037**: The download verifier MUST fail, naming each, every expected file that is
+  present but neither downloaded in this release (its last line in this release's
+  `downloaded.txt` names release `-r` and the file's SHA-256) nor named in this
+  release's `carried_over.txt`: so a file put in place by hand, restored from another
+  release, or left in the workspace by an earlier release, is never passed as fresh.
+  A rerun within the release keeps the earlier build's lines, so a file downloaded by
+  an earlier build of the same release passes.
 - **FR-036**: The download step MUST append to `downloaded.txt` at the top of the
-  download directory a line for each file it downloads (its path, SHA-256 and the time,
-  in UTC), keeping earlier lines, so the record survives reruns of the download job
-  within a release; never for a file skipped as fresh or carried over. The last line
-  for a path is the one that counts.
+  download directory a line for each file it downloads (its path, the release, its
+  SHA-256 and the time, in UTC), keeping earlier lines, so the record survives reruns
+  of the download job within a release; never for a file skipped as fresh, carried
+  over, or whose download failed. The release comes from a new option,
+  `--release_number`, which `--downloads` requires. The SHA-256 is computed and the
+  line appended while the file's own lock is held, and appends from parallel
+  retrievers are serialized, as several resources share a file. The record proves
+  where a file came from and when, not that its content is good, which User Stories 1,
+  5 and 6 check. The last line for a path is the one that counts.
 - **Record files** (`carried_over.txt`, `downloaded.txt`): one line per file, fields
   separated by a tab, the path as under the download directory with no `downloads/` or
   `./`, the SHA-256 as 64 lowercase hexadecimal digits. In `carried_over.txt` a repeated
@@ -749,8 +781,9 @@ and that a file allowed a larger decrease by name passes while the others keep 1
 - **SC-010**: In tests with a listing in the download job's format, the verifier fails
   on every missing file and every file more than 10% smaller than listed, and passes a
   file 10% smaller, larger or new; it fails on every malformed or misnamed listing line
-  and every `carried_over.txt` line that breaks FR-035; each new test is seen to fail on
-  today's verifier.
+  and every `carried_over.txt` line that breaks FR-035, and on every file neither
+  downloaded this release nor declared carried over (FR-037); each new test is seen to
+  fail on today's verifier.
 
 ## Assumptions
 

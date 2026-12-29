@@ -52,7 +52,8 @@ The approach, from [research.md](./research.md):
   which `SingleRetriever` honours; the run lists it as carried over, never as fresh.
   The verifier checks each such line against the previous release's listing, its
   `carried_over.txt` and its `downloaded.txt`, the record of what it really downloaded
-  (FR-035, FR-036). Carry-over is used only once US2, FR-034 and FR-035 have merged, and
+  (FR-035, FR-036), and fails any file this release neither downloaded nor declared
+  carried over (FR-037). Carry-over is used only once US2, FR-034 and FR-035 have merged, and
   needs constitution 1.0.0 (principle I's exception), in its own pull request.
 
 ## Technical Context
@@ -125,7 +126,7 @@ specs/001-download-safety-gaps/
 Paths under `src/main/java/org/reactome/` unless shown otherwise; **new** marks new files.
 
 ```text
-Main.java                                  # exitStatusFor(args, run): parse args (exit 2 on a bad option), call RunCommand, exit 3 on an unexpected error (R18)
+Main.java                                  # exitStatusFor(args, run): parse args (exit 2 on a bad option), call RunCommand, exit 3 on an unexpected error (R18); --release_number for --downloads (FR-036)
 run/RunCommand.java                        # new: -r check, downloads with waits between attempts, insertions, summary, status
 run/ResourceFactory.java                   # new: finds a resource's retriever, processor and creator by name
 run/RunReport.java                         # new: per-resource outcomes (thread-safe), summary, exit status
@@ -150,7 +151,7 @@ tools/IdentifierPairCounter.java           # new: print pair counts per resource
 src/main/resources/identifier-resources.json   # without the 6 listing-checking ZINC15 resources (before the next release); minimumIdentifierPairs per resource (US6)
 resource/pharmacodb/PharmacoDBFileRetriever.java   # package-private constructor taking the downloadables, for its test (US2)
 resource/flybase/FlyBaseFileRetriever.java   # package-private constructor taking the Downloadable, for its tests (US1, used by US5)
-verifier/Verifier.java, verifier/TooSmallFile.java   # --previous_listing, --allow_decrease, exitStatusFor, files matched by path, bad listings fail, carried_over.txt checks (US7, R20, FR-035)
+verifier/Verifier.java, verifier/TooSmallFile.java   # --previous_listing, --allow_decrease, exitStatusFor, files matched by path, bad listings fail, carried_over.txt checks, every file accounted for (FR-037) (US7, R20, FR-035)
 verifier/Utils.java                        # S3 listing fallback removed (US7)
 Jenkinsfile-Downloads                      # previous listing and carried_over.txt copied, ALLOWED_DECREASES parameter checked (US7)
 README.md                                  # exit status, -r checking, minimums, the verifier, carry-over, the resource list
@@ -187,7 +188,8 @@ gets the adversarial review in CLAUDE.md.
 
 0. **ZINC15** (#38): remove the 6 resources that check listings, in a small pull
    request reverted when #38 is fixed; unless ZINC gives automated access, skip the
-   other 2 for the next release (T022); and the download record (T082).
+   other 2 for the next release (T022); and the download record (T082), then the
+   verifier's check that every file is accounted for (T083).
    Before the next release: their missing files already stop it. Carry-over itself
    (T077, T078) comes after US2 (1), US7 (0b, whose T081 brings the record parser) and
    the constitution amendment (T079): before US2 a failed download still exits 0, so a

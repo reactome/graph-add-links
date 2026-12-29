@@ -94,3 +94,9 @@
   skipped unless ZINC gives automated access. The decision is the user's, under
   Clarifications. MEDIUM and LOW findings are recorded in T074, T080 and T082.
   Re-checked: 16/16.
+- 2026-12-29: after the re-review of #44 at d33af7f: FR-037 added (every expected file
+  downloaded this release or declared carried over); FR-036 gains the release in each
+  line, `--release_number`, how the record is written and what it proves; FR-035
+  needs the previous records only when this release carries a file over. The ninth
+  review's notes parked in tasks are now requirements or plain task text. Re-checked:
+  16/16.
