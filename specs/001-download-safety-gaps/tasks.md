@@ -28,7 +28,7 @@ it here and adds its PR number, e.g. `- [x] T020 … (#31)`, in the same pull re
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency on an unfinished task)
-- **[Story]**: the user story in spec.md (US1–US6)
+- **[Story]**: the user story in spec.md (US1–US7)
 - Paths: main code under `src/main/java/org/reactome/`, tests under
   `src/test/java/org/reactome/`, written out in full below.
 
@@ -58,15 +58,19 @@ it here and adds its PR number, e.g. `- [x] T020 … (#31)`, in the same pull re
 
 ---
 
-## Phase 2b: Remove the ZINC15 resources that check listings (before US2)
+## Phase 2b: ZINC15 until #38 is fixed (before the next release)
 
-**Purpose**: the 6 ZINC15 resources that check each listing while processing fail
-every release while ZINC15 is behind its CAPTCHA (#38), and the last of them cannot be
-skipped in the insertion job (research R15). Its own small pull request, merged before
-US2, and reverted when #38 is fixed.
+**Purpose**: the ZINC15 files cannot be downloaded behind its CAPTCHA (#38), so they are
+missing and the download verifier already stops the release (research R20). The 6
+ZINC15 resources that check each listing while processing would also fail every
+insertion, and the last of them cannot be skipped in the insertion job (research R15).
+T007 and T008 are their own small pull request, reverted when #38 is fixed. T022 (moved
+here from US2 on 2026-12-28) covers ZincTarget and ZincSubstances while the release
+team waits to hear from ZINC about automated access. Both before the next release.
 
 - [ ] T007 Remove ZincBiogenic, ZincFDAApproved, ZincInvestigational, ZincMetabolites, ZincPredictionsPurchasable and ZincWorldDrugs from `src/main/resources/identifier-resources.json`, keeping their classes; change the count in `src/test/java/org/reactome/utils/zinc/ZincRetrieverConfigurationTest.java` from 8 to 2; where `src/test/java/org/reactome/utils/zinc/ZincFileProcessorHelperTest.java` or `ZincBasicFileRetrieverTest.java` read one of them from the configuration, give them that entry another way; remove them from the resource list in `README.md`, with a note pointing at #38; `mvn test` passes
-- [ ] T008 Comment on #38 with what was removed, why (research R15), and that restoring them is reverting this pull request once ZINC15 answers without a CAPTCHA
+- [ ] T008 Comment on #38 with what was removed, why (research R15), that the release team has asked ZINC for automated access (an API key or an FTP server), and that restoring them is reverting this pull request once ZINC15 can be downloaded without a CAPTCHA
+- [ ] T022 Unless ZINC has given automated access by then: before the next release's download run, try once the old-file route (quickstart §2, "ZINC15 old files") and record the result in the pull request; then document in `README.md` how, until #38 is fixed, the release team either puts the old `zinc_uniprot_ortholog.txt` and `zinc_uniprot_ortholog.csv` (the last good copies, from an earlier release's S3 `add_links/downloads/data/` folder) in the download job's `downloads` folder before each download run and records in the release notes the release they came from and each file's size and SHA-256, or, as a last resort, removes ZincTarget and ZincSubstances from `src/main/resources/identifier-resources.json` in a reviewed pull request for that release (spec Assumptions, "ZINC15"; research R15); say the same in the pull request's description. If ZINC gives automated access first, replace this task with one that uses it
 
 ---
 
@@ -94,7 +98,6 @@ US2, and reverted when #38 is fixed.
 - [ ] T019 [US2] In `src/main/java/org/reactome/referencecreators/DatabaseIdentifierReferenceCreator.java`, `src/main/java/org/reactome/referencecreators/ReferenceSequenceReferenceCreator.java`, `src/main/java/org/reactome/resource/otheridentifiers/OtherIdentifiersCreator.java` and `src/main/java/org/reactome/graphnodes/GraphNode.java`, call `consume()` on every write result; add a close method to `src/main/java/org/reactome/graphdb/ReactomeGraphDatabase.java` that `RunCommand` calls before returning; so T015 passes
 - [ ] T020 [US2] Reduce `src/main/java/org/reactome/Main.java` to parsing arguments, calling `RunCommand`, logging the summary and calling `System.exit` with its status; remove the `LinkedHashSet` retry code. Add `static int exitStatusFor(String[] args, ToIntFunction<Main> run)`, which parses the arguments with JCommander, returns 2 on a `ParameterException` after printing the usage text to standard error, and logs any exception the run did not handle and returns 3 (research R18, contracts/cli.md "Exit status"), so T012 passes
 - [ ] T021 [US2] Document the exit statuses, the waits between attempts and the summary in `README.md`
-- [ ] T022 [US2] Before merging, try the ZINC15 hand download once for real (quickstart §2, "ZINC15 by hand") and record the result in the pull request; then document in `README.md` how the release team, until #38 is fixed, downloads `zinc_uniprot_ortholog.txt` and `zinc_uniprot_ortholog.csv` by hand, puts them in the download job's `downloads` folder before each download run, and records each file's source URL, date, size and SHA-256 in the release notes (spec Assumptions, "ZINC15"; research R15); say the same in the pull request's description
 - [ ] T023 [US2] Before merging, check that the `Jenkinsfile-Insertion` pull request #52 (branch `insertion-downloads-folder`) has merged: it copies the download job's files from S3 into the insertion workspace's `downloads` folder, the `downloadDirectory` in its `Config` file, afresh on every run, keeps only the files the download job's last run listed and fails before any graph backup if one is missing or has another size, and deletes the folder in its archive stage (`addlinksFolder`), replacing the `addlinks-downloads-v<release>.tar.gz` that nothing creates (research R15; recovery in contracts/cli.md). US2 does not merge while the insertion job reads anything other than the files this release's download job uploaded. Tick this with that pull request's number
 
 **Checkpoint**: a run with any failed resource exits 1 and says which; T009, T010, T011, T012, T014, T015 seen failing on the old code (T013 guards the move and may pass at once).
@@ -201,8 +204,8 @@ US2, and reverted when #38 is fixed.
 
 ### US6b: measured minimums: a second pull request
 
-- [ ] T060 [US6] Run `IdentifierPairCounter` on the release server after a download run, into a scratch directory, of a build that includes US5, with read-only access to the graph database the release is building, and on the first ZINC15 files downloaded by hand (quickstart §2); compare each count with the previous release's link count; keep the output for the pull request
-- [ ] T061 [US6] Set each resource's `minimumIdentifierPairs` in `src/main/resources/identifier-resources.json` to about half its measured count, rounded down to two significant figures (`data-model.md` Resource.minimumIdentifierPairs; contracts/identifier-resources.md "Setting it"); paste the counts and the values in the pull request; ZincTarget and ZincSubstances get theirs from the first files downloaded by hand (research R11)
+- [ ] T060 [US6] Run `IdentifierPairCounter` on the release server after a download run, into a scratch directory, of a build that includes US5, with read-only access to the graph database the release is building, and on the ZINC15 files the release uses (quickstart §2); compare each count with the previous release's link count; keep the output for the pull request
+- [ ] T061 [US6] Set each resource's `minimumIdentifierPairs` in `src/main/resources/identifier-resources.json` to about half its measured count, rounded down to two significant figures (`data-model.md` Resource.minimumIdentifierPairs; contracts/identifier-resources.md "Setting it"); paste the counts and the values in the pull request; ZincTarget and ZincSubstances get theirs from the files the release uses (research R11)
 
 **Checkpoint**: SC-008 holds; T050–T053 seen failing on the old code.
 
@@ -224,6 +227,31 @@ US2, and reverted when #38 is fixed.
 - [ ] T064 [US4] Run the quickstart §3 checks against the current release's graph database (first gene name is the official symbol; accessions checked against UniProt first) and count the accession–symbol pairs removed and added on the same COSMIC file, with a sample of each, for the pull request (FR-016, SC-005)
 
 **Checkpoint**: no COSMIC link is made through a synonym; T062 seen failing on the old code.
+
+---
+
+## Phase 8b: User Story 7 - The download verifier refuses a missing file or one that shrank by more than 10% (Priority: P1)
+
+**Goal**: the verifier Jenkins runs after every download fails on a missing file, as
+today, and on a file more than 10% smaller than the same file in the previous release
+(research R20). Numbered after Phase 9 because it was added on 2026-12-28; it does not
+depend on the other stories and goes in before the next release.
+
+**Independent Test**: quickstart §1, row 7.
+
+### Tests for User Story 7 ⚠️ (write first, see them fail)
+
+- [ ] T071 [P] [US7] Write `src/test/java/org/reactome/verifier/VerifierTest.java` against a seam added to `src/main/java/org/reactome/verifier/Verifier.java` in its own commit that changes no behaviour (the check, taking the download directory, the previous listing, the percentage and the expected `localName`s, and returning the problems, without `System.exit` or S3), with a listing written as the download job writes it (`<size> downloads/<path>`): a missing file fails; a file 11% smaller fails, naming both sizes and the decrease; files 10% smaller, larger, new (not listed) and listed at 0 bytes pass; with a percentage of 25, a file 20% smaller passes and one 30% smaller fails; `biomart/a.txt` is compared with its own line, not with a top-level `a.txt`; a `./<path>` line is matched too. On today's code the size cases pass when they should fail (research R20), which shows the test fails
+- [ ] T072 [P] [US7] Add to `src/test/java/org/reactome/verifier/VerifierTest.java`: a listing that cannot be read, one that repeats a path, and one with a line that is not a size and a path each fail, saying so; a path with a space is read whole; a file whose size cannot be read fails; `--max_decrease_percent` of -1, 101 and `ten` is refused with exit 2 before any check (contracts/cli.md, "Download verifier")
+
+### Implementation for User Story 7
+
+- [ ] T073 [US7] In `src/main/java/org/reactome/verifier/Verifier.java` and `src/main/java/org/reactome/verifier/TooSmallFile.java`: add `--max_decrease_percent` (default 10, 0 to 100); read the listing once, taking each line's size and the rest of the line as the path; strip `downloads/` or `./` and look each file up by its path under the download directory; fail on a file more than the percentage smaller, a repeated path, a malformed line, or a size that cannot be read; print each problem as contracts/cli.md says; so T071 and T072 pass (spec FR-031 to FR-033)
+- [ ] T074 [US7] In `Jenkinsfile-Downloads`, add a string parameter `MAX_DECREASE_PERCENT` (default `10`) and pass it to the verifier as `--max_decrease_percent`; after #52 merges, as #52 also changes this file
+- [ ] T075 [US7] Document in `README.md` what the verifier checks, the percentage and the job parameter, per contracts/cli.md, "Download verifier"
+- [ ] T076 [US7] Before merging, run quickstart §2, "Verifier sizes", on the release server, and record in the pull request each file more than 10% smaller and what was done about it
+
+**Checkpoint**: on a listing in the download job's format, the verifier fails on a missing file and on a file more than 10% smaller, and T071 and T072 were seen failing on today's verifier.
 
 ---
 
@@ -283,7 +311,7 @@ task named, and that pull request's own review checks it.
 ### Phase dependencies
 
 - **Setup (Phase 1)**: none. T001 and T002 can run at once.
-- **ZINC15 removal (Phase 2b)**: none; its own pull request, merged before US2.
+- **ZINC15 (Phase 2b)**: none. T007 and T008 are their own pull request; T022 is done, or replaced by automated access, before the next release.
 - **Foundational (Phase 2)**: none; blocks US1 and US2 (they use `SafeMessages`).
 - **US2 (Phase 3)**: after Phase 2. Blocks US3 and US6, which change `RunCommand`.
 - **US1 (Phase 4)**: after US2, whose pull request brings Phase 2 (`SafeMessages`). T031 (the survey) before merging.
@@ -291,6 +319,7 @@ task named, and that pull request's own review checks it.
 - **US5 (Phase 6)**: after US1: its FlyBase timeout test (T043) uses the constructor T033 adds, T048 and T033 change the same listing fetch, and T044 touches `BasicFileRetriever.java`, as T029 and T032 do.
 - **US6 (Phase 7)**: after US2 (T056 uses `RunCommand`, T058 uses `ResourceFactory`). US6b after US6a has merged and been run on the release server.
 - **US4 (Phase 8)**: independent; any time.
+- **US7 (Phase 8b)**: independent of the other stories (the verifier is its own jar); before the next release. T074 after #52 merges.
 - **Polish (Phase 9)**: T065 with each pull request; T066 after US1 has merged; T067 any time; T068–T070 at the end.
 
 ### Within each story
@@ -309,7 +338,7 @@ Tests first, seen failing; then the main code; then documentation. A task that s
 
 ```text
 Together: T009 RunReportTest.java, T010 (then T011 and T014) RunCommandTest.java, T012 MainTest.java, T013 ResourceFactoryTest.java, T015 WriteResultCheckTest.java.
-Then:     T016 RunReport → T017 ResourceFactory → T018 RunCommand → T019 write results → T020 Main → T021 README → T022 README: ZINC15 by hand.
+Then:     T016 RunReport → T017 ResourceFactory → T018 RunCommand → T019 write results → T020 Main → T021 README.
 ```
 
 ## Parallel example: User Story 5
@@ -329,8 +358,10 @@ Stop and check it on the release server (quickstart §4, step 3) before going on
 
 ### Incremental delivery
 
-0. Remove the 6 ZINC15 resources that check listings (Phase 2b, #38), so the first
-   release with US2 does not stop on them.
+0. ZINC15 (Phase 2b, #38): remove the 6 resources that check listings, and, unless
+   ZINC gives automated access, try and document the old-file route; and US7, the
+   verifier: both before the next release, which the verifier stops today on the
+   missing ZINC15 files.
 1. US2 (with `SafeMessages`): failures are visible.
 2. US1: error pages and unfollowed redirects can no longer become files.
 3. US3: typos in `-r` stop at once.

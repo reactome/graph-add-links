@@ -14,7 +14,9 @@ What the release team and Jenkins can rely on after this feature. Options are un
 
 In production (the Jenkins download job), status 1 fails the job before its review and
 archive stages, and the insertion job will not start until the downloads succeed: a
-failed download stops the release (spec, Assumptions, "Release pipeline").
+failed download stops the release (spec, Assumptions, "Release pipeline"). The download
+verifier, which the job runs next, fails it too on a missing or much smaller file
+([Download verifier](#download-verifier-graph-add-links-verifier) below).
 
 ## `-r` names
 
@@ -110,6 +112,36 @@ Refusing COSMIC: cosmic_genes.tsv maps 812 identifier pairs (minimum 9300)
       rerun skips it as fresh.
 - `-i` alone inserts whatever files are on disk, as today: that is the deliberate way to
   insert an existing file.
+
+## Download verifier (`graph-add-links-verifier`)
+
+A separate jar, run by `Jenkinsfile-Downloads` after `--downloads` (User Story 7,
+research R20):
+
+```text
+java -jar graph-add-links-verifier-jar-with-dependencies.jar \
+  --download_directory downloads -r <release> [--max_decrease_percent <0-100>]
+```
+
+- Reads the previous release's `files_and_sizes.txt` from the working directory, as
+  today (the job copies it there first).
+- Exits 1 when any of these holds, listing each under its heading on standard error:
+  - a file named by a `localName` in `identifier-resources.json` is missing ("MISSING",
+    as today);
+  - a file is more than `--max_decrease_percent` (10 by default) smaller than its
+    line in the listing ("TOO SMALL", with both sizes, the decrease and its
+    percentage);
+  - the listing cannot be read, repeats a path, or has a line that is not a size and a
+    path (the line is quoted);
+  - a file exists but its size cannot be read.
+- A listing line names a file as `downloads/<path>` (as the download job writes it) or
+  `./<path>`, and is compared with `<path>` under `--download_directory`. A file no line
+  names, or one listed at 0 bytes, is not size-checked.
+- A `--max_decrease_percent` below 0 or above 100, or one that is not a number, exits 2
+  with the usage text, before anything is checked.
+- Exits 0, printing "All graph-add-links files downloaded successfully!", otherwise.
+- In Jenkins the percentage comes from the download job's `MAX_DECREASE_PERCENT`
+  parameter, default 10.
 
 ## Final summary
 

@@ -21,8 +21,10 @@ The approach, from [research.md](./research.md):
   download job's files from S3 into its `downloads` folder, replacing a tarball that
   nothing creates (R15, T023).
   The ZINC15 resources (#38) fail every download, so until #38 is fixed the 6 that
-  also check listings at insertion are removed, in a pull request before US2, and the
-  release team downloads the files of the other 2 by hand (R15, the user's choice).
+  also check listings at insertion are removed, in a pull request before the next
+  release; for the other 2 the release team has asked ZINC for automated access, and
+  otherwise uses the old files or, as a last resort, skips them (R15, the user's
+  choice).
 - **The shared download** (User Story 1) refuses any status but 200, including a
   redirect the JDK did not follow, and any HTML answer unless the resource expects
   HTML, which also catches a login page behind a followed redirect (R1, the user's
@@ -39,6 +41,10 @@ The approach, from [research.md](./research.md):
   resource whose file maps 0 pairs, or fewer than its new `minimumIdentifierPairs` in
   `identifier-resources.json`.
 - **COSMIC** (User Story 4) matches each protein's first gene name only.
+- **The download verifier** (User Story 7), which Jenkins runs after every download,
+  fails on a missing file, as today, and on a file more than 10% smaller than the same
+  file in the previous release (a percentage the download job can change), matching
+  files by their path in the listing. Today its size check never matches a file (R20).
 
 ## Technical Context
 
@@ -69,7 +75,7 @@ the freshness rule (a file under 3 whole days old is kept) stay as they are.
 
 **Scale/Scope**: 53 resources in `identifier-resources.json` (47 once the 6 ZINC15 resources that check listings are removed, R15), downloaded in parallel;
 the change touches `Main`, the retriever base classes, the two UniProt retrievers, the
-COSMIC processor and the resource JSON.
+COSMIC processor, the resource JSON and the download verifier.
 
 ## Constitution Check
 
@@ -131,10 +137,12 @@ utils/zinc/ZincBasicFileRetriever.java     # keeps its own describeRedirect (hos
 utils/ResourceJSONParser.java              # getMinimumIdentifierPairs(resourceName); htmlExpected per download
 DownloadInfo.java                          # Downloadable.isHtmlExpected() (US1)
 tools/IdentifierPairCounter.java           # new: print pair counts per resource, no insertion (US6)
-src/main/resources/identifier-resources.json   # without the 6 listing-checking ZINC15 resources (before US2); minimumIdentifierPairs per resource (US6)
+src/main/resources/identifier-resources.json   # without the 6 listing-checking ZINC15 resources (before the next release); minimumIdentifierPairs per resource (US6)
 resource/pharmacodb/PharmacoDBFileRetriever.java   # package-private constructor taking the downloadables, for its test (US2)
 resource/flybase/FlyBaseFileRetriever.java   # package-private constructor taking the Downloadable, for its tests (US1, used by US5)
-README.md                                  # exit status, -r checking, minimums, the ZINC15 hand download, the resource list
+verifier/Verifier.java, verifier/TooSmallFile.java   # --max_decrease_percent, files matched by path, bad listings fail (US7, R20)
+Jenkinsfile-Downloads                      # MAX_DECREASE_PERCENT parameter passed to the verifier (US7)
+README.md                                  # exit status, -r checking, minimums, the verifier, ZINC15 old files, the resource list
 
 src/test/java/org/reactome/
 ├── MainTest.java                                      # new: exit status 3, and 2 for a bad option (R18)
@@ -150,7 +158,8 @@ src/test/java/org/reactome/
 ├── utils/zinc/ZincRetrieverConfigurationTest.java     # changed: 2 ZINC15 resources, not 8
 ├── retrievers/UniProtMapperRetrieverTest.java, SelfReferringUniProtRetrieverTest.java   # new
 ├── utils/SafeMessagesTest.java                        # new
-└── resource/cosmic/COSMICFileProcessorTest.java       # extended
+├── resource/cosmic/COSMICFileProcessorTest.java       # extended
+└── verifier/VerifierTest.java                         # new: missing, more than 10% smaller, matched by path, bad listings (US7)
 ```
 
 **Structure Decision**: single Maven module, as today. The run logic moves out of
@@ -164,14 +173,18 @@ with fakes.
 Each pull request ticks its tasks in `tasks.md` with its number, passes `mvn test`, and
 gets the adversarial review in CLAUDE.md.
 
-0. **Remove the 6 ZINC15 resources that check listings** (#38). Before US2, so the
-   first release with US2 does not stop on them; small, and reverted when #38 is fixed.
+0. **ZINC15** (#38): remove the 6 resources that check listings, in a small pull
+   request reverted when #38 is fixed; and, unless ZINC gives automated access, try and
+   document the old-file route for the other 2 (T022). Before the next release: their
+   missing files already stop it.
+0b. **US7, the download verifier.** Independent of the rest; before the next release.
+   Needs the verifier-size run (quickstart §2) before merging, and #52 merged first
+   for its `Jenkinsfile-Downloads` change.
 1. **US2, run report and exit status.** Adds `run/` (without the pair check), fixes the
    parallel-set race, waits between attempts, skips inserting a resource whose download
    failed, and keeps going after a failed insertion. Adds `SafeMessages` (R12), which the
-   summary needs. Others build on it. It documents in the README how the release team
-   puts the two remaining ZINC15 files in place by hand, after trying it once for real,
-   and merges after the insertion job's `downloads` change (T023, R15).
+   summary needs. Others build on it. It merges after the insertion job's `downloads`
+   change (T023, R15).
 2. **US1, shared download response check.** After 1, which brings `SafeMessages`. Needs
    the survey (quickstart §2, a download run of this build) before merging, so no
    resource served as HTML, or behind a redirect the JDK does not follow, starts
@@ -265,6 +278,20 @@ job's last run listed (from #52's review), and its archive stage sets
 `addlinksFolder` to `downloads`. The recovery in R15 and contracts/cli.md is rewritten
 to match, and the fifth review's notes on T023 are applied (tasks.md).
 
+## Change made on 2026-12-28
+
+A review of #44 (finding H1) found the spec left out the download verifier that
+`Jenkinsfile-Downloads` runs after every download (R20). Checked against the code: it
+fails on a missing file, but its size check never matches a file, because it looks
+files up by bare name while the listing names them `downloads/<path>`. The user's
+decisions: the verifier fails on a missing file or one more than 10% smaller than in
+the previous release, by default (new User Story 7); and for ZincTarget and
+ZincSubstances, the release team has asked ZINC for automated access, failing which
+the release uses the old files or, as a last resort, skips them, instead of
+downloading them by hand. US2's story text now says what it adds beyond the verifier,
+and the ZINC15 work (T022 moved to Phase 2b) is due before the next release rather
+than before US2.
+
 ## Open issues this feature covers
 
 | Issue | Covered by | Closed by this feature? |
@@ -277,7 +304,7 @@ to match, and the fifth review's notes on T023 are applied (tasks.md).
 | #33 Pharos paging truncation | Not covered | No |
 | #34 retry loop: lost failures, attempt count, no backoff, typos retried | US2 (R4 race, FR-010 count, FR-029 waits), US3 (typos refused) | Yes |
 | #35 COSMIC signed URL in messages | Already fixed by #20; SafeMessages guards the summary | Yes, citing #20 |
-| #38 ZINC15 behind a CAPTCHA | Not fixed here: the 6 resources that check listings are removed until it is, and the other 2 use files downloaded by hand (R15) | No: stays open; T008 and T070 comment |
+| #38 ZINC15 behind a CAPTCHA | Not fixed here: the 6 resources that check listings are removed until it is; for the other 2, ZINC has been asked for automated access, failing which the release uses old files or skips them (R15) | No: stays open; T008 and T070 comment |
 | #42 one failed insertion stops the rest | FR-024, within one run only | No: the Jenkins insertion job still stops at a failed resource (R15); stays open, with a comment on what was done |
 
 ## Complexity Tracking

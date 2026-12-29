@@ -124,6 +124,7 @@ started with `/speckit-specify`.
 - **Configuration**: `identifier-resources.json`, `ReferenceDatabases.txt`,
   `log4j2.xml`, `pom.xml`.
 - **Tests**: `src/test/java/org/reactome/referencecreators/` (all), `graphdb/`, `graphnodes/`.
-- **Not reviewed**: `verifier/` (it checks download sizes, not inserted data);
+- **Not reviewed**: `verifier/` (it checks download sizes, not inserted data; spec 001
+  did not cover it until User Story 7 was added on 2026-12-28, after a review of #44);
   retrievers; file processors; `Main`'s download, retry and exit-status logic (all
   covered by spec 001).

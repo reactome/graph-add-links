@@ -61,3 +61,8 @@
   pipeline" assumption now records one `Jenkinsfile-Insertion` change, copying the
   download job's files into its `downloads` folder, and the "Not known" assumption is
   removed. The decision is the user's, under Clarifications. Re-checked: 16/16.
+- 2026-12-28: after a review of #44 (finding H1): User Story 7 (the download verifier),
+  FR-031 to FR-033 and SC-010 added; User Story 2's story text narrowed to what it adds
+  beyond the verifier; the ZINC15 assumption changed to waiting on ZINC for automated
+  access, with old files or skipping as the fallback. The decisions are the user's,
+  under Clarifications. Re-checked: 16/16.

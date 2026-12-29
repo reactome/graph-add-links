@@ -255,8 +255,8 @@ value. The output is pasted in the pull request that sets the values.
 
 Two limits:
 - **ZINC**: the 6 ZINC15 resources that query listings while processing are removed
-  until #38 is fixed (R15). ZincTarget and ZincSubstances are measured on the first
-  files downloaded by hand.
+  until #38 is fixed (R15). ZincTarget and ZincSubstances are measured on the files the
+  release uses: from ZINC's automated access if it comes, or else the old files.
 - **Several files**: the minimum is on a resource's total, so for EnsEMBLGene,
   EnsEMBLPeptide, EnsEMBLTranscript and OtherIdentifiers (a file per species), and for
   OMIM, CTDGene and PharmacoDB (two files each), one file or species mapping nothing can
@@ -323,7 +323,8 @@ alternative.
 ## R15. The release pipeline (decided 2026-12-25)
 
 **Finding** (review of #44): production never runs `-d -i` together.
-`Jenkinsfile-Downloads:37` runs `--downloads` only. `Jenkinsfile-Insertion` refuses to
+`Jenkinsfile-Downloads:37` runs `--downloads` only, then the download verifier, which
+fails the job when a file is missing (R20). `Jenkinsfile-Insertion` refuses to
 start unless the last download build succeeded (`:40`), then runs
 `--insertions --resources <one>` in a separate JVM per resource, with a graph backup
 before each (`:174-188`); the first failing step stops the loop, and the job can be
@@ -340,24 +341,30 @@ still apply within one run (a manual `-d -i`).
 
 **Consequences** (decided by the user after the second, third and fourth reviews of #44):
 
-- **ZINC15** (#38): the 8 ZINC15 resources fail every download, so from User Story 2
-  on they would stop the release. The 6 that also check each ZINC15 listing while
-  processing (`ZincFileProcessorHelper`, which fails behind the CAPTCHA,
-  `ZincFileProcessorHelper.java:281-284`) would also fail at insertion every release,
-  and one of them, ZincWorldDrugs, is last in the insertion job's sorted order
+- **ZINC15** (#38): the 8 ZINC15 resources fail every download, so their files are
+  missing and the verifier already stops the release (R20). The 6 that also check each
+  ZINC15 listing while processing (`ZincFileProcessorHelper`, which fails behind the
+  CAPTCHA, `ZincFileProcessorHelper.java:281-284`) would also fail at insertion every
+  release, and one of them, ZincWorldDrugs, is last in the insertion job's sorted order
   (`Main.java:125-129`), so the job could never finish. They are removed from
-  `identifier-resources.json` in a pull request that merges before User Story 2; their
-  classes stay. ZincTarget and ZincSubstances stay, from files the release team
-  downloads by hand and puts in the download job's `downloads` folder (the
-  `downloadDirectory` in the Jenkins `Config` credential) before each download run:
-  the job deletes that folder after archiving (`Jenkinsfile-Downloads:102-111`, after #52). A file
-  under 3 whole days old that passes ZINC's format check
-  (`ZincBasicFileRetriever.shouldDownloadFile`, which checks the first line only) is not
-  fetched, and counts as fresh. Because nothing else checks such a file, the hand
-  download is tried live once before User Story 2 merges (#38 says ZINC15 sends even
-  the bulk file to the CAPTCHA), each release records the files' source URL, date,
-  size and SHA-256, the summary lists downloads skipped as fresh (FR-006), and the two
-  minimums are set from the first files. The procedure goes in the README (T022).
+  `identifier-resources.json` in a pull request that merges before the next release;
+  their classes stay. ZincTarget and ZincSubstances stay (changed 2026-12-28, the
+  user's decision): the release team has asked ZINC for automated access without the
+  CAPTCHA (an API key or an FTP server). If there is none by the next release, the
+  release uses the old files, the last good copies from an earlier release's S3
+  folder, put in the download job's `downloads` folder (the `downloadDirectory` in the
+  Jenkins `Config` credential) before the download run, or, as a last resort, skips the
+  two resources by removing them from `identifier-resources.json` in a reviewed pull
+  request for that release. The download job deletes its `downloads` folder after
+  archiving (`Jenkinsfile-Downloads:102-111`, after #52), so old files are put back
+  before each run. An old file whose copy is under 3 whole days old and passes ZINC's
+  format check (`ZincBasicFileRetriever.shouldDownloadFile`, which checks the first line
+  only) is not fetched, and counts as fresh; being the same file as before, it passes
+  the verifier. Because nothing else checks such a file, the old-file route is tried
+  once before the next release, each release that uses old files records the release
+  they came from and their size and SHA-256, the summary lists downloads skipped as
+  fresh (FR-006), and the two minimums are set from the files the release uses. The
+  procedure goes in the README (T022).
 - **Where the insertion job reads its files** (the user's answer, 2026-12-27): the
   insertion job copied `addlinks-downloads-v<release>.tar.gz` from S3 and unpacked it
   into `/tmp/add-links-downloads`, but nothing creates that tarball: it is a holdover
@@ -404,8 +411,8 @@ still apply within one run (a manual `-d -i`).
   - (c) gets a good file into the download job's S3 folder, then resumes from the
     resource: the resumed job copies it. Either the download job is run again, which
     uploads every file again (a finished download job deleted its `downloads`
-    folder, so a rerun starts empty and fetches everything, and the two ZINC15 files
-    must be put in place by hand again), or the good file is uploaded by hand to the
+    folder, so a rerun starts empty and fetches everything, and old ZINC15 files, if
+    the release uses them, must be put back), or the good file is uploaded by hand to the
     same S3 folder. Only if a download job that failed left its `downloads` folder
     behind does the bad file need deleting from it first, or the rerun skips it as
     fresh.
@@ -484,3 +491,78 @@ minutes), so tests pass zeros and stay fast, and a test checks the production li
 **Alternatives**: jittered exponential backoff: not needed for one run a release
 with a handful of resources failing at once.
 
+## R20. The download verifier (User Story 7, decided 2026-12-28)
+
+**Finding** (finding H1 of a review of #44, checked here against the code): after
+`--downloads`, `Jenkinsfile-Downloads` copies the previous release's
+`files_and_sizes.txt` into its workspace and runs `graph-add-links-verifier`
+(`Jenkinsfile-Downloads:44-55` on `main`). `Verifier.run` exits 1, failing the job
+before its review and archive stages, if:
+
+- a file named by a `localName` is missing from `downloads` (`getMissingFiles`); or
+- a file is smaller than its listed size by any amount
+  (`TooSmallFile.currentFileIsSmaller`).
+
+The size check never fires. `TooSmallFile.getExpectedFileNameToSizeMap` keys each line
+by its second column with `./` removed, `downloads/hgnc.txt`, while
+`getExpectedFileSize` looks up the file's bare name, `hgnc.txt`, finds nothing, and
+takes 0 as the expected size. The download job has written its listing as
+`<size> downloads/<path>` since the listing was added (`find downloads/ ...`, ebca43c,
+2024-11-25). Checked by running `currentFileIsSmaller` on a 1-byte file listed at 100
+bytes: `false`; with the line written `100 ./a.txt` instead: `true`. So today the
+verifier fails only on a missing file.
+
+Also in the verifier: a line is split on any whitespace, so a path with a space breaks
+it; `Collectors.toMap` throws on a repeated name; `getCurrentFileSize` takes 0 for a
+file it cannot read; the listing is read again for every file; and `Utils` fetches the
+listing from a hardcoded `reactome` bucket when it is not already in the working
+directory.
+
+**What this changes in this spec**:
+
+- In Jenkins, a failed download already fails the download job, through the
+  missing-file check: the archive stage deletes `downloads`, so each build starts
+  empty, and a resource whose download failed has no file. User Story 2's exit 1 adds:
+  - a failed download whose old file is still there passes the verifier unless it
+    shrank: a file kept from an earlier failed build, or one skipped as fresh;
+  - runs by hand have no verifier;
+  - the summary gives the reason, which the verifier cannot.
+- The ZINC15 files cannot be downloaded (#38), so they are missing and the verifier
+  already stops the release, whatever User Story 2 does (R15).
+- FR-022 and R11 chose a fixed minimum over comparing with the previous release. The
+  verifier is that comparison, for file sizes; the two do different jobs. The verifier
+  checks every file's size before anything is uploaded. The minimum pair count checks
+  content at insertion, in every `-i` run, including a file of the right size that maps
+  nothing (an error page as large as the data, or a moved column).
+
+**Decision** (the user's): the verifier fails on a missing file, as today, or on a file
+more than 10% smaller than the same file in the previous release's listing, a
+percentage that can be changed (User Story 7, FR-031 to FR-033). Read as: a file below
+90% of its previous size fails.
+
+- **Matching**: a listing line names a file by its path under the download directory:
+  `downloads/<path>` as the download job writes it, or `./<path>`. The file is looked up
+  by that path, so files in subfolders (`biomart/…`) are compared with their own line.
+- **Nothing to compare**: a file not in the listing (new this release), or listed at 0
+  bytes, passes if present.
+- **A bad listing fails**: a listing that cannot be read, or has a line that is not a
+  size and a path, fails the verifier, saying so; so does a repeated path. Today any of
+  these either throws or compares against nothing.
+- **The percentage**: an option of the verifier, `--max_decrease_percent`, 10 by
+  default, from 0 to 100. `Jenkinsfile-Downloads` passes it from a new job parameter,
+  `MAX_DECREASE_PERCENT`, default 10, so a release with a file that genuinely shrank can
+  run the job again with a larger value once it has been looked into.
+- **Size 0 on a read error**: a file that exists but cannot be sized fails, rather than
+  counting as 0 bytes.
+- **Before merging**: the new verifier is run on the release server against the last
+  release's downloads and the listing before it (quickstart §2, "Verifier sizes"), and
+  each file more than 10% smaller is looked into, so the change does not start stopping
+  releases on files that genuinely shrank.
+
+The insertion job's listing check from #52 reads the same listing, for this release's
+files and sizes rather than the previous release's; it is unchanged.
+
+**Alternatives**: a percentage per resource in `identifier-resources.json`: not chosen
+for now; one default, changed for a release by the job parameter, until a resource
+needs its own. Comparing link counts with the previous release: left to T069 and spec
+002 (#50).

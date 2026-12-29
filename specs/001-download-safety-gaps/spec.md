@@ -12,6 +12,10 @@
 download is written in full or not at all, and every resource refuses a file that maps
 nothing or far too little.
 
+**Extended 2026-12-28** from a review of #44 (User Story 7): the download verifier that
+Jenkins runs after every download refuses a missing file, as today, and a file that
+shrank by more than 10% since the previous release, which today it never does.
+
 The first four gaps (User Stories 1–4) were found while reviewing PR #20 and are listed
 as follow-ups in its description. The last two (User Stories 5 and 6) come from issue
 #26. All but one break constitution principle I ("A wrong link is worse than a missing
@@ -105,6 +109,23 @@ From the fourth adversarial review of #44.
   is the `downloadDirectory` its `Config` file gives the jar, and its archive stage
   sets `addlinksFolder` to `downloads` (Assumptions, "Release pipeline").
 
+### Session 2026-12-28
+
+From a review of #44 (finding H1): the spec left out the download verifier, which
+Jenkins runs after every download (research R20).
+
+- Q: The verifier fails the download job on a missing file and is meant to on any file
+  smaller than last release's, though its size check never matches a file. What should
+  it do? → A: Fail on a missing file, or on a file more than 10% smaller (by default)
+  than the same file in the previous release (User Story 7). Read as: a file below 90%
+  of its previous size fails; the 10% can be changed.
+- Q: The ZINC15 files are missing, so the verifier already stops the release, whatever
+  User Story 2 does. What happens to ZincTarget and ZincSubstances? → A: The release
+  team has asked ZINC for a way to download without the CAPTCHA (an API key or an FTP
+  server). If there is none by the next release, the release uses the old files or, as
+  a last resort, skips the two resources. This replaces downloading them by hand
+  (Assumptions, "ZINC15").
+
 ## User Scenarios & Testing *(mandatory)*
 
 The users are the release team who run the pipeline (by hand or from Jenkins) before
@@ -152,13 +173,20 @@ resource's existing file is unchanged and the download reports a failure.
 ### User Story 2 - A failed refresh is reported and fails the run (Priority: P1)
 
 A release manager (or Jenkins) runs the downloads. One resource still fails after all
-its retries. Today the run logs a line and exits with success, so Jenkins shows green
-and the insertion step later uses that resource's old file. After this change the run
-ends with a summary naming every resource that could not be refreshed and exits with a
-failure status.
+its retries. Today the run logs a line and exits with success. In Jenkins the download
+verifier then fails the job if that resource's file is missing, which is the usual case,
+as each build starts with an empty `downloads` folder (research R20). But a file kept
+from an earlier failed build, or one skipped as fresh, passes the verifier (which
+today never compares sizes, and after User Story 7 stops only a file more than 10%
+smaller), and a run by hand has no verifier at all: the insertion step then uses the
+old file. In every case the reason is only in the log. After this change the
+run ends with a summary naming every resource that could not be refreshed and exits
+with a failure status.
 
 **Why this priority**: without it, User Story 1 only moves the problem: a refused
-download is still invisible unless someone reads the whole log.
+download is still invisible unless someone reads the whole log, and the verifier
+catches it only when the file is missing. Every other story reports its failures
+through the summary it adds.
 
 **Independent Test**: run the download step for two resources where one always fails;
 check the other is downloaded, the summary names the failed one, and the exit status is
@@ -310,6 +338,50 @@ it. Check that every resource has a minimum.
 4. **Given** a resource whose file maps at least its minimum, **When** it is processed,
    **Then** it is inserted as before this change.
 
+---
+
+### User Story 7 - The download verifier refuses a missing file or one that shrank by more than 10% (Priority: P1)
+
+*Added 2026-12-28 from a review of #44.*
+
+After every Jenkins download run, the download verifier (`graph-add-links-verifier`)
+checks the downloads against the previous release's listing of files and sizes. It
+fails the job when a resource's file is missing, and is meant to fail it when a file is
+smaller than last release's. That size check never fires: it looks a file up by its
+bare name (`hgnc.txt`), while the listing names it `downloads/hgnc.txt`, so every file
+counts as new and passes (research R20). Were it to fire, it would fail a file one byte
+smaller, which a release can legitimately be. After this change the verifier fails
+when a file is missing, or more than 10% smaller than the same file in the previous
+release; the percentage can be changed.
+
+**Why this priority**: it is the check that stops a Jenkins release before anything is
+inserted, and today its size half does nothing: a file cut to a fraction of its size
+passes as long as it exists.
+
+**Independent Test**: with a previous listing in the download job's format and a
+download directory, check that a missing file and a file 11% smaller fail, each named
+with both sizes; that files 10% smaller, larger, or new since the last release pass;
+and that a different percentage given as an option moves the limit.
+
+**Acceptance Scenarios**:
+
+1. **Given** last release's listing, **When** a resource's file is missing, **Then** the
+   verifier fails, naming the file (as today).
+2. **Given** the same, **When** a file is more than 10% smaller than its listed size,
+   **Then** the verifier fails, naming the file, both sizes and the decrease.
+3. **Given** the same, **When** a file is at most 10% smaller, or larger, **Then** it
+   passes.
+4. **Given** a file the previous listing does not name (a new resource or file),
+   **When** it is present, **Then** it passes; its size has nothing to compare with.
+5. **Given** a percentage of 25 given as an option, **When** a file is 20% smaller,
+   **Then** it passes, and a file 30% smaller fails.
+6. **Given** a file in a subfolder of the download directory (`biomart/…`), **When** it
+   is checked, **Then** it is compared with its own line in the listing, not with
+   another file of the same name.
+7. **Given** a previous listing that cannot be read, or has a line that is not a size
+   and a path, **When** the verifier runs, **Then** it fails saying so, rather than
+   comparing against nothing.
+
 ### Edge Cases
 
 - A redirect that the download already follows on purpose (BioMart's, for example)
@@ -347,10 +419,15 @@ it. Check that every resource has a minimum.
   (FR-029).
 - A UniProt batch that fails is tried again up to 3 times inside the download before
   the attempt fails (FR-030).
-- The ZINC15 resources (#38) fail every download. Until #38 is fixed, the 6 that also
-  check ZINC15 listings at insertion are removed, and the release team downloads the
-  files of the other 2 by hand before each download run (Assumptions, "Release
-  pipeline").
+- The ZINC15 resources (#38) fail every download, so their files are missing and the
+  verifier already fails the download job. Until #38 is fixed, the 6 that also check
+  ZINC15 listings at insertion are removed; for the other 2 the release uses ZINC's
+  automated access if it comes, or else the old files or, as a last resort, skips them
+  (Assumptions, "ZINC15").
+- A file that shrinks by more than 10% between releases fails the verifier even if it
+  is right; the release team looks into it, and either reruns the download or runs the
+  download job again with a larger percentage, a job parameter, for that release
+  (User Story 7).
 - A file put in place by hand, under 3 whole days old, is not downloaded and counts as
   fresh; the run summary lists every download skipped as fresh, so this is visible.
 - If the resource the insertion job refuses is the last in its order, there is nothing
@@ -386,7 +463,8 @@ it. Check that every resource has a minimum.
   processor happens to read as a few pairs is not. The minimums are set before the
   next release run.
 - A resource that genuinely shrinks below its minimum fails the run until its minimum
-  is lowered by hand; comparing with the previous release's link count is not done.
+  is lowered by hand; comparing with the previous release's link count is not done
+  (the verifier compares file sizes, not link counts: User Story 7).
 - Removing synonym matching drops some COSMIC links that were right (a protein whose
   primary name differs from COSMIC's symbol for the same gene); the count of links lost
   is measured and reported in the pull request.
@@ -476,6 +554,21 @@ it. Check that every resource has a minimum.
   run's summary and exit status (FR-006, FR-007), and none of its links may be
   inserted; the other resources MUST still be processed.
 
+**Download verifier (User Story 7)**
+
+- **FR-031**: The download verifier MUST fail when a file named by a `localName` in
+  the resource list is missing from the download directory, naming each missing file.
+- **FR-032**: The download verifier MUST fail when a file is more than a set percentage
+  smaller than the same file in the previous release's listing, naming the file, both
+  sizes and the decrease. The percentage is 10 by default and can be changed with an
+  option, which the Jenkins download job passes from a job parameter. A file is matched
+  to the listing line that names its path under the download directory
+  (`downloads/<path>`, as the download job writes it, or `./<path>`). A file the listing
+  does not name, or lists at 0 bytes, has no size to compare with.
+- **FR-033**: The download verifier MUST fail, saying why, when the previous release's
+  listing cannot be read or has a line that is not a size and a path, and MUST refuse
+  a percentage below 0 or above 100 before checking anything.
+
 **Found by the reviews of #44**
 
 - **FR-025**: The shared download MUST refuse an answer whose content type is HTML,
@@ -538,6 +631,9 @@ it. Check that every resource has a minimum.
   pairs or fewer than its minimum. (A file whose pairs match nothing in the graph can
   still insert zero links: a known limit, Edge Cases; T069 compares link counts after
   the release to catch it.)
+- **SC-010**: In tests with a listing in the download job's format, the verifier fails
+  on every missing file and every file more than 10% smaller than listed, and passes a
+  file 10% smaller, larger or new; each new test is seen to fail on today's verifier.
 
 ## Assumptions
 
@@ -566,9 +662,12 @@ it. Check that every resource has a minimum.
 - **Release pipeline** (decided 2026-12-25): production runs downloads
   (`Jenkinsfile-Downloads`, `--downloads`) and insertions (`Jenkinsfile-Insertion`, one
   `--insertions --resources X` run per resource, with a graph backup before each) as
-  separate jobs. A failed download makes the download run exit 1, so the download job
-  fails before archiving, and the insertion job refuses to start until the downloads
-  are fixed and run again. In the insertion job, a refused or failed resource fails its
+  separate jobs. After `--downloads`, the download job runs the download verifier
+  (decided 2026-12-28; User Story 7, research R20), which fails it on a missing file,
+  and so on most failed downloads already, as each build starts with an empty
+  `downloads` folder. A failed download also makes the download run exit 1, so the
+  download job fails before archiving, and the insertion job refuses to start until
+  the downloads are fixed and run again. In the insertion job, a refused or failed resource fails its
   step and stops the job; the release team restores its backup and then resumes from
   it, or skips it (contracts/cli.md, recovery). FR-008, FR-023 and FR-024 apply within
   a single run, such as a manual `-d -i` run. One Jenkinsfile change, in its own pull
@@ -580,25 +679,30 @@ it. Check that every resource has a minimum.
   has another size, and deletes the folder in its archive stage. It
   replaced unpacking `addlinks-downloads-v<release>.tar.gz` into
   `/tmp/add-links-downloads`, a holdover that nothing creates.
-- **ZINC15** (decided 2026-12-26, after the third and fourth reviews of #44): the 8
-  ZINC15 resources (#38) fail every download behind its CAPTCHA, so from User Story 2
-  on they would stop the release. Until #38 is fixed:
+- **ZINC15** (decided 2026-12-26, after the third and fourth reviews of #44; changed
+  2026-12-28): the 8 ZINC15 resources (#38) fail every download behind its CAPTCHA,
+  so their files are missing and the verifier already fails the download job (research
+  R20). Until #38 is fixed:
   - the 6 that also check each ZINC15 listing at insertion (ZincBiogenic,
     ZincFDAApproved, ZincInvestigational, ZincMetabolites, ZincPredictionsPurchasable,
     ZincWorldDrugs) are removed from `identifier-resources.json` in a small pull
-    request that merges before User Story 2; their classes stay, so restoring them is
-    reverting that change;
-  - ZincTarget and ZincSubstances stay. The release team downloads their files
-    (`zinc_uniprot_ortholog.txt`, `zinc_uniprot_ortholog.csv`) by hand and puts them in
-    the download job's `downloads` folder (the `downloadDirectory` in the Jenkins
-    `Config` credential, relative to the job's workspace) before each download run; the
-    job deletes that folder after archiving. A file under 3 whole days old that passes
-    ZINC's format check is not fetched;
-  - the only check on such a file is its first line, so: the hand download is tried
-    once for real before User Story 2 merges; each release records the files' source
-    URL, date, size and SHA-256 in its notes; the run summary lists downloads skipped as
-    fresh (FR-006); and the two resources' minimums are set from the first files
-    downloaded by hand (User Story 6).
+    request that merges before the next release; their classes stay, so restoring them
+    is reverting that change;
+  - ZincTarget and ZincSubstances stay. The release team has asked ZINC for a way to
+    download their files (`zinc_uniprot_ortholog.txt`, `zinc_uniprot_ortholog.csv`)
+    without the CAPTCHA, such as an API key or an FTP server. If there is none by the
+    next release, the release either uses the old files, the last good copies from an
+    earlier release's S3 folder, put in the download job's `downloads` folder (the
+    `downloadDirectory` in the Jenkins `Config` credential, relative to the job's
+    workspace) before the download run, or, as a last resort, skips the two resources
+    by removing them from `identifier-resources.json` in a reviewed pull request for
+    that release;
+  - an old file under 3 whole days old (by its copy's date) that passes ZINC's format
+    check is not fetched, so: the old-file route is tried once before the next release;
+    each release that uses old files records, in its notes, the release they came from
+    and their size and SHA-256; the run summary lists downloads skipped as fresh
+    (FR-006); and the two resources' minimums are set from the files the release uses
+    (User Story 6).
 - **ComplexPortal SARS** (#45): its resources fail at insertion and stop the
   insertion job, as they already do today; resuming after them works, as they are not
   last.
