@@ -53,7 +53,7 @@ The approach, from [research.md](./research.md):
   The verifier checks each such line against the previous release's listing, its
   `carried_over.txt` and its `downloaded.txt`, the record of what it really downloaded
   (FR-035, FR-036), and fails any file this release neither downloaded nor declared
-  carried over (FR-037). Carry-over is used only once US2, US6a's check (a minimum of 1), FR-034 and FR-035 have merged, and
+  carried over (FR-037). Carry-over is used only once US2, US6a (the check, a minimum of 1, and the pair counter), FR-034 and FR-035 have merged, and
   needs constitution 0.2.0 (principle I's exception), in its own pull request.
 
 ## Technical Context
@@ -91,7 +91,7 @@ COSMIC processor, the resource JSON and the download verifier.
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-The constitution is version 0.1.0 (draft).
+The constitution is version 0.2.0 (draft), from #54.
 
 | Principle | Check | Before research | After design |
 |---|---|---|---|

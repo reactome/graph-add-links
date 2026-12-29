@@ -109,4 +109,7 @@
   6a's check (a minimum of 1 for every resource; FR-034, the procedure, the delivery
   order); the carry-over's "resource's checks" are that minimum and the resource's
   processing, with no "before that" case; the constitution amendment is 0.2.0, not
-  1.0.0. Re-checked: 16/16.
+  1.0.0. Re-checked: 16/16. After an agent review of that change: the gate cites all of
+  User Story 6a (T050 to T059), the pair counter included; the minimum is checked for
+  the resource with the carried-over file in place, not for the file alone; the plan
+  cites constitution 0.2.0. Re-checked: 16/16.

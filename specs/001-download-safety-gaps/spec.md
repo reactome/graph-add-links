@@ -206,8 +206,8 @@ written with Claude):
 
 - Q: "Once it passes the checks that resource's processing makes" means no check at
   all for the roughly 40 resources that accept an empty map today. Carry over before
-  User Story 6? → A: No. Carry-over waits for User Story 6a's check, a minimum of at
-  least one link for every resource, as well as User Story 2, FR-034 and FR-035; until
+  User Story 6? → A: No. Carry-over waits for User Story 6a: its check, a minimum of at
+  least one link for every resource, and its pair counter, as well as User Story 2, FR-034 and FR-035; until
   then a resource that cannot be downloaded is skipped (FR-034).
 - Q: Constitution 1.0.0 reads as ratified beside "draft / Ratified: not yet". → A: The
   amendment is 0.2.0; ratification is separate.
@@ -726,7 +726,7 @@ and that a file allowed a larger decrease by name passes while the others keep 1
   the top of the download directory, whatever its age, and MUST fail its resource when
   such a file is missing or its SHA-256 is not the one recorded there. The run summary
   MUST list each carried-over file, with the release it came from, under its own
-  heading, never as fresh. Carry-over is available only once User Story 2, User Story 6a's check (T054 to T057: a minimum of 1 for every resource), FR-034 (T078) and FR-035 (T081) have merged,
+  heading, never as fresh. Carry-over is available only once User Story 2, User Story 6a (T050 to T059: the check, a minimum of 1 for every resource, and the pair counter), FR-034 (T078) and FR-035 (T081) have merged,
   so that such a failure fails the download job, the record is checked and the file maps at least one link; until then
   a resource that cannot be downloaded is skipped.
 
@@ -874,7 +874,7 @@ and that a file allowed a larger decrease by name passes while the others keep 1
     repository; the failed build's `downloads` folder is still there, so files under 3
     whole days old are not fetched again; after a longer wait every file is);
   - if its server is down, runs the download job again later;
-  - if it is still down when the release cannot wait, and User Story 2, User Story 6a's check (T054 to T057: a minimum of 1 for every resource), FR-034 (T078) and FR-035 (T081) have merged
+  - if it is still down when the release cannot wait, and User Story 2, User Story 6a (T050 to T059: the check, a minimum of 1 for every resource, and the pair counter), FR-034 (T078) and FR-035 (T081) have merged
     (before User Story 2, today's run logs a failed download and exits 0, so a mismatched
     carried-over file would pass unseen; before User Story 6a, about 40 resources accept a
     file that maps nothing), carries the file over from the previous
@@ -892,9 +892,10 @@ and that a file allowed a larger decrease by name passes while the others keep 1
       downloaded and then refused passes FR-035), and such a file is refused again at
       insertion, so this is not silent, but the release manager checks it first rather
       than carry over a file already known to be bad;
-    - it passes the resource's checks: it maps at least the resource's minimum, counted
-      with `IdentifierPairCounter` (User Story 6a sets 1 for every resource, User Story
-      6b the measured minimums), and passes the resource's own processing at insertion.
+    - it passes the resource's checks: with the carried-over file in place, the resource
+      maps at least its minimum, counted with `IdentifierPairCounter` (User Story 6a sets 1
+      for every resource, User Story 6b the measured minimums), and passes its own
+      processing at insertion.
 
     The release manager copies it into the download job's `downloads` folder, adds a
     line for it to `downloads/carried_over.txt` (its path under `downloads`, the release
