@@ -1,9 +1,9 @@
 # Contract: command line behaviour
 
 What the release team and Jenkins can rely on after this feature. Options are unchanged
-(`-c`, `-d`, `-i`, `-r`, `-l`, `-h`) but for one addition, `--release_number <N>`, which
-`--downloads` requires once FR-036 is built (without it, exit 2); what changes is
-checking, reporting and exit status.
+(`-c`, `-d`, `-i`, `-r`, `-l`, `-h`); what changes is checking, reporting and exit status.
+Once FR-036 is built, `--downloads` also needs a `releaseNumber` in `config.properties`
+(a whole number; without one, exit 2).
 
 ## Exit status
 
@@ -11,7 +11,7 @@ checking, reporting and exit status.
 |---|---|
 | 0 | Every resource asked for was downloaded (or was fresh, or carried over) and/or inserted, as asked. Also `-h` and `-l`. |
 | 1 | At least one resource failed to download after 4 attempts, or was refused or failed when processed or inserted, or was not inserted because its download failed in this run. |
-| 2 | Usage error: an unknown or repeated `-r` name, `--downloads` without `--release_number`, or an option the command line does not accept (nothing was run). |
+| 2 | Usage error: an unknown or repeated `-r` name, `--downloads` with no whole-number `releaseNumber` in `config.properties`, or an option the command line does not accept (nothing was run). |
 | 3 | Unexpected error: an exception the run did not handle. |
 
 In production (the Jenkins download job), status 1 fails the job before its review and
@@ -72,7 +72,7 @@ list after it is exactly what `-l` prints.)
   names); only the verifier does, so remove a leftover `carried_over.txt` before a run
   by hand.
 - Each file actually downloaded gets a line in `downloaded.txt` at the top of the
-  download directory (its path, the release from `--release_number`, its SHA-256 and
+  download directory (its path, the release from `releaseNumber` in `config.properties`, its SHA-256 and
   the UTC time, tab-separated), appended, so the record survives reruns within a
   release; a fresh, carried-over or failed file gets none (FR-036).
 - A UniProt-mapped download fails when a batch still fails after 3 more tries (10, 30
@@ -92,8 +92,9 @@ list after it is exactly what `-l` prints.)
     previous release, if that release's `files_and_sizes.txt` names it with the same
     size, its `carried_over.txt` does not name it (never two releases in a row), its
     `downloaded.txt` names it with the same SHA-256 (a release without one cannot be
-    carried over from), and it
-    passes the pair counter once User Story 6 has one. Copy it into the download job's
+    carried over from), the previous release's notes do not record the resource as
+    skipped or refused at insertion (the verifier cannot see that), and it passes the
+    pair counter once User Story 6 has one. Copy it into the download job's
     `downloads` folder, add `<path> <release> <sha256>` (tab-separated) to
     `downloads/carried_over.txt`, and run the job again. The verifier checks the line
     against the previous release's listing, `carried_over.txt` and `downloaded.txt`

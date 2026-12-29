@@ -361,11 +361,11 @@ still apply within one run (a manual `-d -i`).
   `identifier-resources.json` in a pull request that merges before the next release;
   their classes stay. ZincTarget and ZincSubstances stay (changed 2026-12-28, the
   user's decision): the release team has asked ZINC for automated access without the
-  CAPTCHA (an API key or an FTP server). If there is none by the next release, their
-  files are carried over under the rules below, which needs the previous release to
-  have downloaded them itself; otherwise the two resources are skipped for that
-  release, in a reviewed pull request. Which applies is checked once before the next
-  release (T022), and the two minimums are set from the files the release uses.
+  CAPTCHA (an API key or an FTP server). If there is none by the next release, the two
+  resources are skipped for that release, in a reviewed pull request (T022): the
+  previous release has no `downloaded.txt`, so their files cannot be carried over
+  (below). A later release can carry over files that a release with FR-036 recorded.
+  The two minimums are set from the files a release uses.
 - **Where the insertion job reads its files** (the user's answer, 2026-12-27): the
   insertion job copied `addlinks-downloads-v<release>.tar.gz` from S3 and unpacked it
   into `/tmp/add-links-downloads`, but nothing creates that tarball: it is a holdover
@@ -442,9 +442,11 @@ still apply within one run (a manual `-d -i`).
     does not name with release `-r` and its SHA-256, and `carried_over.txt` does not
     name (FR-037). The release is in each line because the download folder can outlive
     a release in a Jenkins workspace whose build failed before archiving; the download
-    step learns it from `--release_number`, as `config.properties` has none. A
-    list of fresh files was rejected: a rerun within a release makes a file it really
-    downloaded look fresh. A release before FR-036 has no record, and nothing else can
+    step reads it from a new `releaseNumber` key in `config.properties` (the user's
+    choice over a command-line option), and `Jenkinsfile-Downloads` checks it matches
+    the release being built, as #52 checks `downloadDirectory`.
+  - **Rejected and why**: a list of fresh files, since a rerun within a release makes a
+    file it really downloaded look fresh. A release before FR-036 has no record, and nothing else can
     stand for one (ninth review, checked in the code): `Main` logs "Downloading X"
     and "Completed XFileRetriever" whether the file was downloaded or skipped
     (`Main.java:135-163`), `SingleRetriever.downloadFileIfNeeded` and the retrievers
@@ -497,7 +499,7 @@ still apply within one run (a manual `-d -i`).
 
        ```bash
        set -e
-       folder=s3://reactome/private/releases/<release>/add_links/downloads/data
+       folder=$S3_RELEASE_DIRECTORY_URL/<release>/add_links/downloads/data
        aws s3 cp "$folder/files_and_sizes.txt" listed.txt
        while read -r size path; do
          aws s3 cp "$folder/${path#downloads/}" "$path" </dev/null

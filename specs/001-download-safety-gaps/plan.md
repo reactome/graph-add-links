@@ -126,7 +126,7 @@ specs/001-download-safety-gaps/
 Paths under `src/main/java/org/reactome/` unless shown otherwise; **new** marks new files.
 
 ```text
-Main.java                                  # exitStatusFor(args, run): parse args (exit 2 on a bad option), call RunCommand, exit 3 on an unexpected error (R18); --release_number for --downloads (FR-036)
+Main.java                                  # exitStatusFor(args, run): parse args (exit 2 on a bad option), call RunCommand, exit 3 on an unexpected error (R18)
 run/RunCommand.java                        # new: -r check, downloads with waits between attempts, insertions, summary, status
 run/ResourceFactory.java                   # new: finds a resource's retriever, processor and creator by name
 run/RunReport.java                         # new: per-resource outcomes (thread-safe), summary, exit status
@@ -185,6 +185,10 @@ with fakes.
 
 Each pull request ticks its tasks in `tasks.md` with its number, passes `mvn test`, and
 gets the adversarial review in CLAUDE.md.
+
+This design pull request, #44, merges after the constitution amendment, #54: its
+carry-over design (FR-034 to FR-036) and its Constitution Check (principle I) rely on
+constitution 1.0.0. If #54 is changed or refused, #44's carry-over parts change with it.
 
 0. **ZINC15** (#38): remove the 6 resources that check listings, in a small pull
    request reverted when #38 is fixed; unless ZINC gives automated access, skip the

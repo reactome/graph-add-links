@@ -192,8 +192,9 @@ From the re-review of #44 at d33af7f (adamjohnwright, written with Claude):
   check and showed as fresh. How is it caught? → A: The verifier fails every expected
   file that this release neither downloaded (a `downloaded.txt` line naming this
   release, with its SHA-256) nor declared carried over (FR-037). To make that
-  possible, each `downloaded.txt` line names its release, given to the download step
-  by a new `--release_number` option (FR-036).
+  possible, each `downloaded.txt` line names its release, which the download step
+  reads from a new `releaseNumber` key in `config.properties` (FR-036; the user's
+  choice over a command-line option).
 - Q: The ninth review's notes, parked in tasks, contradicted the spec. → A: They are
   now requirements: the release in each record line (FR-036), the previous records
   needed only when this release carries a file over (FR-035), what the record proves
@@ -694,8 +695,10 @@ and that a file allowed a larger decrease by name passes while the others keep 1
   download directory a line for each file it downloads (its path, the release, its
   SHA-256 and the time, in UTC), keeping earlier lines, so the record survives reruns
   of the download job within a release; never for a file skipped as fresh, carried
-  over, or whose download failed. The release comes from a new option,
-  `--release_number`, which `--downloads` requires. The SHA-256 is computed and the
+  over, or whose download failed. The release comes from a new `releaseNumber` key in
+  `config.properties`, which a download run requires (a whole number, or the run
+  exits 2 before downloading anything); the Jenkins download job fails before running
+  the jar when it is not the release being built. The SHA-256 is computed and the
   line appended while the file's own lock is held, and appends from parallel
   retrievers are serialized, as several resources share a file. The record proves
   where a file came from and when, not that its content is good, which User Stories 1,
@@ -872,6 +875,11 @@ and that a file allowed a larger decrease by name passes while the others keep 1
       it with the same SHA-256. A release from before FR-036 has no such record, and
       nothing in its logs tells a download from a file put in place by hand, so no
       file is carried over from it (decided after the ninth review);
+    - the previous release inserted it: its release notes do not record the resource
+      as skipped or refused at insertion. The verifier cannot see this (a file
+      downloaded and then refused passes FR-035), and such a file is refused again at
+      insertion, so this is not silent, but the release manager checks it first rather
+      than carry over a file already known to be bad;
     - it passes the resource's checks: once User Story 6's counter exists, it maps at
       least the resource's minimum (`IdentifierPairCounter`); before that, the
       resource's own processing at insertion is the only check, and the release notes

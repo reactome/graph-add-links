@@ -96,7 +96,12 @@
   Re-checked: 16/16.
 - 2026-12-29: after the re-review of #44 at d33af7f: FR-037 added (every expected file
   downloaded this release or declared carried over); FR-036 gains the release in each
-  line, `--release_number`, how the record is written and what it proves; FR-035
+  line, from a `releaseNumber` in `config.properties`, how the record is written and what it proves; FR-035
   needs the previous records only when this release carries a file over. The ninth
   review's notes parked in tasks are now requirements or plain task text. Re-checked:
   16/16.
+  Also from that re-review (low findings): R15's ZINC text says the files are
+  skipped next release; carry-over also requires the previous release not to have
+  skipped or refused the resource; scripts use `S3_RELEASE_DIRECTORY_URL`; #44 merges
+  after #54. The release number for `downloaded.txt` comes from `config.properties`
+  (`releaseNumber`), the user's choice over a command-line option.

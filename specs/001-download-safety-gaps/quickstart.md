@@ -115,12 +115,13 @@ the README (T077).
 
 Run the new verifier on the last finished release's downloads and the listing of the
 release before it, to see which files the 10% rule would stop. On the release server,
-in a scratch directory, with `<N>` the last finished release:
+in a scratch directory, with `<N>` the last finished release and
+`S3_RELEASE_DIRECTORY_URL` set as the Jenkins jobs set it (#52):
 
 ```bash
 aws s3 --no-progress cp --recursive --exclude files_and_sizes.txt \
-  s3://reactome/private/releases/<N>/add_links/downloads/data/ downloads/
-aws s3 cp s3://reactome/private/releases/<N-1>/add_links/downloads/data/files_and_sizes.txt .
+  "$S3_RELEASE_DIRECTORY_URL/<N>/add_links/downloads/data/" downloads/
+aws s3 cp "$S3_RELEASE_DIRECTORY_URL/<N-1>/add_links/downloads/data/files_and_sizes.txt" .
 java -jar graph-add-links-verifier-jar-with-dependencies.jar --download_directory downloads \
   --previous_listing files_and_sizes.txt -r <N>
 ```
