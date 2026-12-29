@@ -41,12 +41,16 @@ Every pull request is reviewed before it is merged, small fixes included; scale
 the depth to the change. The reviewer's job is to break the change, not approve it.
 
 - **Who**: not the person or session that wrote the change. A human, or a fresh
-  agent session or subagent given only the diff, the touched files and this
-  checklist (for a design-only pull request, also the "Design-only pull requests"
-  rules below), not the author's reasoning, plus, if the pull request belongs to a
-  spec with open review findings, that list; a re-review of a design-only pull
-  request also gets the earlier findings and, for each, its fix or why it was
-  rejected. If your agent can't start one, ask a human.
+  agent session or subagent, given:
+  - every time: the diff, the touched files and this checklist, not the author's
+    reasoning;
+  - if the code or design the pull request touches has open review findings in
+    any spec: those findings;
+  - for a design-only pull request: the "Design-only pull requests" rules below,
+    and in a re-review, the earlier findings with, for each, its fix or why it
+    was rejected.
+
+  If your agent can't start one, ask a human.
 - **Checklist** (at least):
   - wrong or stale links: could a failed, partial, redirected or error-page
     download be processed and inserted as if it were real (constitution I)?
@@ -59,8 +63,8 @@ the depth to the change. The reviewer's job is to break the change, not approve 
     network or a live graph database;
   - docs (README, `identifier-resources.json` comments, the PR description)
     claiming more than the code does;
-  - open review findings in the spec that this pull request's work touches: each
-    fixed or rejected, and removed from the list.
+  - open review findings, in any spec, that this pull request's work touches:
+    each fixed or rejected, and removed from the list.
 - **Record** in the PR description: who reviewed (a person, or tool and model),
   what was checked, and for each finding the fix commit or why it was rejected
   (or, in a re-review of a design-only pull request, that a finding the reviewer
