@@ -165,6 +165,18 @@ From the seventh adversarial review of #44 (agent, on 3efa269):
   exits 0? → A: No. Carry-over waits for User Story 2; until then a resource that
   cannot be downloaded is skipped (FR-034).
 
+From the eighth adversarial review of #44 (agent, on 78d81fe):
+
+- Q: "Never two releases in a row" relied on `carried_over.txt`, which says nothing
+  about a file put in place by hand, or carried over silently before this feature. How
+  is that closed? → A: The download step records each file it really downloads in
+  `downloaded.txt` (FR-036), kept across reruns within a release; a carried-over file
+  must be named there by the previous release with the same SHA-256 (FR-035). The
+  first carry-over after this feature, when the previous release has no record, is
+  checked by hand from its build log and the release before it. (A list of fresh files
+  was considered and not chosen: a rerun within a release makes a file it really
+  downloaded look fresh.)
+
 ## User Scenarios & Testing *(mandatory)*
 
 The users are the release team who run the pipeline (by hand or from Jenkins) before
@@ -428,8 +440,9 @@ and that a file allowed a larger decrease by name passes while the others keep 1
    runs, **Then** it refuses to start, rather than using a file it happens to find.
 9. **Given** a `carried_over.txt` naming a file from two releases back, or one whose
    size differs from the previous listing's, or one the previous release also carried
-   over, **When** the verifier runs, **Then** it fails naming the file and the reason
-   (FR-035).
+   over, or one the previous listing does not name, or one the previous release's
+   `downloaded.txt` does not name with the same SHA-256, **When** the verifier runs,
+   **Then** it fails naming the file and the reason (FR-035).
 
 ### Edge Cases
 
@@ -632,11 +645,27 @@ and that a file allowed a larger decrease by name passes while the others keep 1
 - **FR-035**: When the download directory has a `carried_over.txt`, the download
   verifier MUST fail, naming the file and the reason, when a line in it is not a path,
   a release and a SHA-256; names a path that is not an expected file; names a release
-  other than the one before `-r`; names a file whose size is not exactly its size in
-  the previous listing, or whose SHA-256 differs from the line; or names a file that
-  the previous release's `carried_over.txt` also names (never two releases in a row).
-  When the previous listing names `downloads/carried_over.txt`, the verifier MUST be
-  given that file and MUST fail without it.
+  other than the one before `-r`; names a file the previous listing does not name, or
+  lists at 0 bytes, or whose size is not exactly its size in the previous listing, or
+  whose SHA-256 differs from the line; names a file that the previous release's
+  `carried_over.txt` also names (never two releases in a row); or, when the previous
+  release has a `downloaded.txt` (FR-036), names a file that it does not name with the
+  same SHA-256 (the previous release did not download those bytes itself). When the
+  previous listing names `carried_over.txt` or `downloaded.txt` (as `downloads/<name>`
+  or `./<name>`), the verifier MUST be given that file and MUST fail without it. When
+  the previous release has no `downloaded.txt` (it ran before FR-036), the verifier
+  MUST print that this rule was not checked, so the release manager checks it by hand
+  (Assumptions, "A download that keeps failing").
+- **FR-036**: The download step MUST append to `downloaded.txt` at the top of the
+  download directory a line for each file it downloads (its path, SHA-256 and the time,
+  in UTC), keeping earlier lines, so the record survives reruns of the download job
+  within a release; never for a file skipped as fresh or carried over. The last line
+  for a path is the one that counts.
+- **Record files** (`carried_over.txt`, `downloaded.txt`): one line per file, fields
+  separated by a tab, the path as under the download directory with no `downloads/` or
+  `./`, the SHA-256 as 64 lowercase hexadecimal digits. In `carried_over.txt` a repeated
+  path or a malformed line is an error. Neither file is size-checked. The verifier and
+  the download step read them through one parser.
 
 **Carried-over files (Assumptions, "A download that keeps failing")**
 
@@ -644,9 +673,9 @@ and that a file allowed a larger decrease by name passes while the others keep 1
   the top of the download directory, whatever its age, and MUST fail its resource when
   such a file is missing or its SHA-256 is not the one recorded there. The run summary
   MUST list each carried-over file, with the release it came from, under its own
-  heading, never as fresh. Carry-over is available only once User Story 2 has merged,
-  so that such a failure fails the download job; until then a resource that cannot be
-  downloaded is skipped.
+  heading, never as fresh. Carry-over is available only once User Story 2, FR-034 (T078) and FR-035 (T081) have merged,
+  so that such a failure fails the download job and the record is checked; until then
+  a resource that cannot be downloaded is skipped.
 
 **Found by the reviews of #44**
 
@@ -712,7 +741,9 @@ and that a file allowed a larger decrease by name passes while the others keep 1
   the release to catch it.)
 - **SC-010**: In tests with a listing in the download job's format, the verifier fails
   on every missing file and every file more than 10% smaller than listed, and passes a
-  file 10% smaller, larger or new; each new test is seen to fail on today's verifier.
+  file 10% smaller, larger or new; it fails on every malformed or misnamed listing line
+  and every `carried_over.txt` line that breaks FR-035; each new test is seen to fail on
+  today's verifier.
 
 ## Assumptions
 
@@ -774,7 +805,7 @@ and that a file allowed a larger decrease by name passes while the others keep 1
     without the CAPTCHA, such as an API key or an FTP server. If there is none by the
     next release, the release carries their files over under the rules in "A download
     that keeps failing" (below), which needs the previous release to have downloaded
-    them itself and User Story 2 to have merged; failing that, as a last resort, it skips the two resources by removing
+    them itself and User Story 2, FR-034 and FR-035 to have merged; failing that, as a last resort, it skips the two resources by removing
     them from `identifier-resources.json` in a reviewed pull request for that release;
   - whether the previous release's S3 folder has usable files is checked once before
     the next release (T022), and the two resources' minimums are set from the files the
@@ -788,14 +819,21 @@ and that a file allowed a larger decrease by name passes while the others keep 1
     repository; the failed build's `downloads` folder is still there, so files under 3
     whole days old are not fetched again; after a longer wait every file is);
   - if its server is down, runs the download job again later;
-  - if it is still down when the release cannot wait, and User Story 2 and FR-034 have
-    merged (before that, today's run logs a failed download and exits 0, so a
-    mismatched carried-over file would pass unseen), carries the file over from the
-    previous release, if all of these hold (constitution I, as amended in 1.0.0):
+  - if it is still down when the release cannot wait, and User Story 2, FR-034 (T078) and FR-035 (T081) have merged
+    (before that, today's run logs a failed download and exits 0, so a mismatched
+    carried-over file would pass unseen), carries the file over from the previous
+    release, if all of these hold (constitution I, as amended in 1.0.0):
     - the previous release's `files_and_sizes.txt` names the file with the size of the
       copy in its S3 folder, so it is the file that release used, not a leftover;
     - the previous release did not carry it over itself (its `carried_over.txt`, if
       any, does not name it): never two releases in a row;
+    - the previous release downloaded it itself: its `downloaded.txt` (FR-036) names
+      it with the same SHA-256. A release from before FR-036 has no such record, and
+      before this feature a file could be put in place silently, so for that first
+      carry-over the release manager checks by hand that the previous release's
+      download build log shows the resource downloaded, and compares the file with the
+      release before it (identical is a reason to look closer, not a verdict), and
+      records what was found;
     - it passes the resource's checks: once User Story 6's counter exists, it maps at
       least the resource's minimum (`IdentifierPairCounter`); before that, the
       resource's own processing at insertion is the only check, and the release notes
@@ -807,15 +845,15 @@ and that a file allowed a larger decrease by name passes while the others keep 1
     not fetch it, checks its SHA-256, and lists it as carried over (FR-034); the
     listing, and so S3, include `carried_over.txt`, which records the carry-over for
     the release. The verifier enforces the first two rules and the record (FR-035):
-    the release named is the one before, the size is exactly the previous listing's,
-    the SHA-256 matches, and the previous release's `carried_over.txt` does not name the
-    file. Its size comparison proves nothing for such a file; the pair counter and the
+    the release named is the one before, the previous listing names the file with
+    exactly its size, the SHA-256 matches, the previous release's `carried_over.txt`
+    does not name the file, and its `downloaded.txt` names it with that SHA-256. Its size comparison proves nothing for such a file; the pair counter and the
     resource's processing are what check its content;
   - otherwise skips the resource for that release, removing it from
     `identifier-resources.json` in a reviewed pull request, and restores it only after
-    that release's insertion job has finished (both jobs build from the repository, so
-    restoring it sooner would make the insertion job look for a file it does not
-    have).
+    that release's insertion job has succeeded, or been finished by hand, including
+    any resume (both jobs build from the repository, so restoring it sooner would make
+    the insertion job look for a file it does not have).
 
   The release manager decides, and records in the release notes the resource, the
   reason, the route taken and, for a carried-over file, the release it came from and

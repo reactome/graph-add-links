@@ -65,7 +65,13 @@ list after it is exactly what `-l` prints.)
   SHA-256, separated by tabs) is never downloaded, whatever its age; the run logs
   "carried over from release R", and lists it in the summary under "Carried over", not
   as fresh. If the file is missing or its SHA-256 differs, its resource fails
-  (FR-034).
+  (FR-034). A manual run checks nothing else about the line (not the release it
+  names); only the verifier does, so remove a leftover `carried_over.txt` before a run
+  by hand.
+- Each file actually downloaded gets a line in `downloaded.txt` at the top of the
+  download directory (its path, SHA-256 and the UTC time, tab-separated), appended, so
+  the record survives reruns within a release; a fresh or carried-over file gets none
+  (FR-036).
 - A UniProt-mapped download fails when a batch still fails after 3 more tries (10, 30
   and 90 seconds apart), including a batch whose results cannot be parsed (research
   R9); accessions UniProt could not map are logged, not a failure.
@@ -78,16 +84,20 @@ list after it is exactly what `-l` prints.)
   - a moved URL or changed format: fix it in a reviewed pull request, run the job
     again;
   - a server that is down: run the job again later;
-  - still down when the release cannot wait, once User Story 2 has merged (before
-    that, skip it): carry the file over from the previous release, if that release's `files_and_sizes.txt` names it with the same size, its
-    `carried_over.txt` does not name it (never two releases in a row), and it passes
-    the pair counter once User Story 6 has one. Copy it into the download job's
+  - still down when the release cannot wait, once User Story 2, FR-034 (T078) and
+    FR-035 (T081) have merged (before that, skip it): carry the file over from the
+    previous release, if that release's `files_and_sizes.txt` names it with the same
+    size, its `carried_over.txt` does not name it (never two releases in a row), its
+    `downloaded.txt` names it with the same SHA-256 (for a previous release without
+    one, check its download build log and the release before it by hand), and it
+    passes the pair counter once User Story 6 has one. Copy it into the download job's
     `downloads` folder, add `<path> <release> <sha256>` (tab-separated) to
     `downloads/carried_over.txt`, and run the job again. The verifier checks the line
-    against the previous release's listing and `carried_over.txt` (FR-035);
+    against the previous release's listing, `carried_over.txt` and `downloaded.txt`
+    (FR-035);
   - otherwise: remove the resource from `identifier-resources.json` for this release,
     in a reviewed pull request, and restore it only after this release's insertion job
-    has finished.
+    has succeeded, or been finished by hand, including any resume.
 
   Record in the release notes the resource, the reason, the route and, for a
   carried-over file, its release of origin, size and SHA-256; open an issue for each
@@ -151,7 +161,8 @@ research R20):
 java -jar graph-add-links-verifier-jar-with-dependencies.jar \
   --download_directory downloads -r <release> \
   --previous_listing previous_files_and_sizes.txt \
-  [--previous_carried_over previous_carried_over.txt] [--allow_decrease <path>=<p> ...]
+  [--previous_carried_over previous_carried_over.txt] \
+  [--previous_downloaded previous_downloaded.txt] [--allow_decrease <path>=<p> ...]
 ```
 
 - `--previous_listing` is required: the previous release's `files_and_sizes.txt`,
@@ -169,20 +180,26 @@ java -jar graph-add-links-verifier-jar-with-dependencies.jar \
     files;
   - a file exists but its size cannot be read;
   - `downloads/carried_over.txt` exists and a line in it is not `<path> <release>
-    <sha256>`, names a path that is not an expected file, a release other than `-r`
-    minus 1, a file whose size is not exactly its previous listing size or whose SHA-256
-    differs, or a file `--previous_carried_over` also names ("CARRIED OVER", with the
-    reason); or the previous listing names `downloads/carried_over.txt` and
-    `--previous_carried_over` was not given (FR-035).
+    <sha256>`, repeats a path, names a path that is not an expected file, a release
+    other than `-r` minus 1, a file the previous listing does not name or lists at 0
+    bytes, a file whose size is not exactly its previous listing size or whose SHA-256
+    differs, a file `--previous_carried_over` also names, or a file
+    `--previous_downloaded` does not name with the same SHA-256 ("CARRIED OVER", with
+    the reason); or the previous listing names `carried_over.txt` or `downloaded.txt`
+    (as `downloads/<name>` or `./<name>`) and the matching option was not given
+    (FR-035). With no previous `downloaded.txt`, it prints "CARRIED OVER: not proven
+    downloaded by release R; check by hand" and does not fail on that alone.
 - A listing line names a file as `downloads/<path>` (as the download job writes it) or
   `./<path>`, and is compared with `<path>` under `--download_directory`. A file no line
-  names, one listed at 0 bytes, and `carried_over.txt` itself are not size-checked.
+  names, one listed at 0 bytes, `carried_over.txt` and `downloaded.txt` are not
+  size-checked.
 - `--allow_decrease` is repeatable; `p` is a whole number from 0 to 99 (below 10 makes
   that file's check stricter). A value that is not `<path>=<p>` with such a `p`, a path
   that is not an expected file, or a path given twice exits 2 with the usage text,
   before anything is checked.
-- `--previous_carried_over` names the previous release's `carried_over.txt`, which the
-  job copies from S3 when the previous listing names `downloads/carried_over.txt`.
+- `--previous_carried_over` and `--previous_downloaded` name the previous release's
+  `carried_over.txt` and `downloaded.txt`, which the job copies from S3 (after removing
+  any copy a previous build left) when the previous listing names them.
 - Exits 0, printing "All graph-add-links files downloaded successfully!", otherwise.
 - In Jenkins the allowances come from the download job's `ALLOWED_DECREASES` parameter
   (`<path>=<p>` pairs separated by spaces, empty by default); the release notes record

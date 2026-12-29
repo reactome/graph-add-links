@@ -50,7 +50,10 @@ The approach, from [research.md](./research.md):
 - **Carry-over** (spec FR-034): when a download keeps failing, the release manager may
   carry the previous release's file over, once, through `downloads/carried_over.txt`,
   which `SingleRetriever` honours; the run lists it as carried over, never as fresh.
-  This needs constitution 1.0.0 (principle I's exception), in its own pull request.
+  The verifier checks each such line against the previous release's listing, its
+  `carried_over.txt` and its `downloaded.txt`, the record of what it really downloaded
+  (FR-035, FR-036). Carry-over is used only once US2, FR-034 and FR-035 have merged, and
+  needs constitution 1.0.0 (principle I's exception), in its own pull request.
 
 ## Technical Context
 
@@ -128,8 +131,8 @@ run/ResourceFactory.java                   # new: finds a resource's retriever, 
 run/RunReport.java                         # new: per-resource outcomes (thread-safe), summary, exit status
 run/ResourceNames.java                     # new: validate -r names, case-only suggestion (US3)
 run/IdentifierPairCheck.java               # new: count pairs, compare with minimum (US6)
-retrievers/SingleRetriever.java            # gains writeLocalFile + LocalFileWriter, stale .part cleanup (US5); honours carried_over.txt (FR-034)
-retrievers/CarriedOverFiles.java           # new: reads carried_over.txt for SingleRetriever and RunCommand (FR-034)
+retrievers/SingleRetriever.java            # gains writeLocalFile + LocalFileWriter, stale .part cleanup (US5); honours carried_over.txt (FR-034), writes downloaded.txt (FR-036)
+utils/DownloadRecords.java                 # new: one parser for carried_over.txt and downloaded.txt (FR-034 to FR-036)
 retrievers/BasicFileRetriever.java         # private checkFileResponse (status, HTML) in transferResponseBody (US1); helper moved up
 retrievers/UniProtMapperRetriever.java     # one writeLocalFile; curl --fail, timeouts, exit status, job ERROR/FAILED/ABORTED, results parsed (US5)
 retrievers/SelfReferringUniProtRetriever.java  # one writeLocalFile, no append (US5)
@@ -184,10 +187,12 @@ gets the adversarial review in CLAUDE.md.
 
 0. **ZINC15** (#38): remove the 6 resources that check listings, in a small pull
    request reverted when #38 is fixed; unless ZINC gives automated access, check
-   whether the other 2 can be carried over (T022); and carry-over itself (T077, T078),
-   after US2 and the constitution amendment (T079): before US2 a failed download still
-   exits 0, so a bad carried-over file would pass unseen. Before the next release: their missing
-   files already stop it.
+   whether the other 2 can be carried over (T022); and the download record (T082).
+   Before the next release: their missing files already stop it. Carry-over itself
+   (T077, T078) comes after US2 (1), US7 (0b, whose T081 brings the record parser) and
+   the constitution amendment (T079): before US2 a failed download still exits 0, so a
+   bad carried-over file would pass unseen. Until all have merged, a resource that
+   cannot be downloaded is skipped.
 0b. **US7, the download verifier.** Independent of the rest; before the next release.
    Needs the verifier-size run (quickstart §2) before merging, and #52 merged first
    for its `Jenkinsfile-Downloads` change.

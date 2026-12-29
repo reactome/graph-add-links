@@ -427,13 +427,32 @@ still apply within one run (a manual `-d -i`).
     `carried_over.txt` (given as `--previous_carried_over` when the previous listing
     names it) does not name it. The pair counter and the resource's processing check
     the content.
+  - **The previous release downloaded it** (eighth review): `carried_over.txt` records
+    only carry-overs made through it; a file put in place by hand, or carried over
+    silently before this feature, leaves no trace. So the download step appends each
+    file it really downloads to `downloads/downloaded.txt` (path, SHA-256, UTC time;
+    FR-036), kept across reruns of the job within a release (the folder survives until
+    the archive stage), and the verifier requires the previous release's
+    `downloaded.txt` to name a carried-over file with the same SHA-256 (FR-035). A
+    list of fresh files was rejected: a rerun within a release makes a file it really
+    downloaded look fresh. A release before FR-036 has no record; for that first
+    carry-over the verifier says so, and the release manager checks the previous
+    release's download build log (S3 times do not help: every successful build copies
+    every file to S3 again, `Jenkinsfile-Downloads:109`) and compares the file with
+    the release before it.
   - **Not before User Story 2** (seventh review): today `Main` logs a failed download
     and exits 0 (`Main.java:136-152`, `:85`), so a carried-over file whose SHA-256
-    differs, or a file copied in without a line, would pass unseen. Carry-over waits for
-    User Story 2 (T078 after T018 and T020); until then the resource is skipped.
+    differs, or a file copied in without a line, would pass unseen. Carry-over is used
+    only once User Story 2, FR-034 (T078, after T018 and T020) and FR-035 (T081) have
+    merged; until then the resource is skipped.
   - **Who reports it** (seventh review): `RunCommand` reads `carried_over.txt` once
-    (through the same parser as `SingleRetriever`) and records as `carriedOverFiles`
-    each of a resource's files named there; `SingleRetriever` only skips and checks.
+    and records as `carriedOverFiles` each of a resource's files named there;
+    `SingleRetriever` only skips and checks. Both, and the verifier, read the record
+    files through one parser, `org.reactome.utils.DownloadRecords`, which T081 adds
+    (US7 merges first) and T078 reuses (eighth review).
+  - **Runs by hand**: `SingleRetriever` honours any `carried_over.txt` it finds,
+    whatever release it names; only the verifier checks the release. A leftover
+    `carried_over.txt` is removed before a run by hand (T077).
 - **Recovery from a manual `-d -i` run**: there is no per-resource backup, so take a
   backup of the whole graph first and restore it whole after a failed insertion.
 - **A resource refused by the pair check, or that fails at insertion every time**
@@ -629,17 +648,20 @@ exactly 10% smaller passes.
   directory, which in a run by hand could be the release's own listing, so that every
   file matched itself. `Jenkinsfile-Downloads` copies the previous listing to
   `previous_files_and_sizes.txt` and passes that, so it is never confused with the
-  listing the job writes later. When that listing names `downloads/carried_over.txt`,
-  the job also copies it, as `previous_carried_over.txt`, and passes
-  `--previous_carried_over` (FR-035).
+  listing the job writes later. When that listing names `carried_over.txt` or
+  `downloaded.txt` (as `downloads/<name>` or `./<name>`, as the verifier reads them),
+  the job removes any copy a previous build left, copies it as `previous_<name>`, and
+  passes `--previous_carried_over` or `--previous_downloaded` (FR-035).
 - **A bad listing fails**: a listing that cannot be read, or has a line that is not a
   size and a path, fails the verifier, saying so; so does a repeated path. Today any of
   these either throws or compares against nothing.
 - **A file allowed to shrink more**: `--allow_decrease <path>=<p>`, repeatable, `p` a
   whole number from 0 to 99 (below 10 is stricter), for the file at `<path>` under the
   download directory, which must be an expected file, given once; every other file
-  keeps 10%. `Jenkinsfile-Downloads` checks each pair against `^[^=[:space:]]+=[0-9]{1,2}$`
-  and quotes it before passing it on. `Jenkinsfile-Downloads` passes them from a new job
+  keeps 10%. `Jenkinsfile-Downloads` checks each pair in Groovy against
+  `/^[^=\s]+=[0-9]{1,2}$/` and passes the pairs through `withEnv`, never interpolated
+  into an `sh` string, which would run the parameter as shell before any check
+  (eighth review; constitution IV: the job holds AWS credentials). `Jenkinsfile-Downloads` passes them from a new job
   parameter, `ALLOWED_DECREASES` (`<path>=<p>` pairs separated by spaces, empty by
   default), so a release with a file that genuinely shrank runs the job again allowing
   that file only, once it has been looked into; the release notes record each

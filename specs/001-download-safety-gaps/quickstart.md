@@ -40,7 +40,7 @@ The pull request records which method each test used.
 | 4 | COSMIC processor with fake ReferenceGeneProducts: primary-name match linked, synonym-only match not, no names not, two products on one accession each contribute their primary name, nothing matching refused. |
 | 5 | Each UniProt retriever made to fail after part of its content: previous file unchanged, no file created when there was none, a stale `.part` from a killed run removed, curl failure or job `ERROR`, `FAILED` or `ABORTED` fails the download, job `NEW` keeps polling, a results answer that is an error, HTML or empty fails, `failedIds` are logged, every curl call carries its timeouts, a batch failing once then succeeding is retried and the download succeeds, a batch failing 4 times fails it, a job not finished within 5 minutes by the clock is a failed try. The FlyBase listing and both Pharos requests fail against a server that never answers (timeouts set to a second in the test). |
 | 6 | Pair check with fake processors: 0 refused, below minimum refused with count and minimum, at minimum accepted, refused resource not inserted and others still are. Every resource in `identifier-resources.json` has a valid minimum. |
-| 7 | Verifier through its new seams, with a listing written as the download job writes it (`<size> downloads/<path>`): a missing file, an empty file and a file 11% smaller fail, naming both sizes; files exactly 10% smaller, larger, new or listed at 0 bytes pass; `--allow_decrease hgnc.txt=25` passes `hgnc.txt` 20% smaller and fails it 30% smaller, while another file 20% smaller still fails; a file in `biomart/` is compared with its own line; a `./<path>` line matches; an unreadable listing, a repeated path, a malformed line and an unreadable size fail; a path with a space is read whole; no `--previous_listing` exits 2 (a `files_and_sizes.txt` in the working directory is ignored), and so does an `--allow_decrease` of 100, -1, `ten`, or without a path or a value. On today's verifier the size cases pass, which shows the tests fail. |
+| 7 | Verifier through its new seams, with a listing written as the download job writes it (`<size> downloads/<path>`): a missing file, an empty file and a file 11% smaller fail, naming both sizes; files exactly 10% smaller, larger, new or listed at 0 bytes pass; `--allow_decrease hgnc.txt=25` (through the check seam) passes `hgnc.txt` 20% smaller and fails it 30% smaller, while another file 20% smaller still fails; a file in `biomart/` is compared with its own line; a `./<path>` line matches; an unreadable listing, a repeated path, a malformed line and an unreadable size fail; a line under another prefix and a listing naming no expected file fail; a `carried_over.txt` line naming the wrong release, a file the previous listing does not name or lists at another size, a wrong SHA-256, a file the previous `carried_over.txt` names or the previous `downloaded.txt` does not, each fail (FR-035); a path with a space is read whole; no `--previous_listing` exits 2 (a `files_and_sizes.txt` in the working directory is ignored), and so does an `--allow_decrease` of 100, -1, `ten`, or without a path or a value. On today's verifier the size cases pass, which shows the tests fail. |
 
 ## 2. Live measurements (once each, on the release server)
 
@@ -107,38 +107,58 @@ figures.
 
 Once, for real (T022). Only the previous release, `<N-1>`, counts: a file is never
 carried over from an older one, nor two releases in a row (spec, Assumptions, "A
-download that keeps failing"). With `folder=s3://reactome/private/releases/<N-1>/add_links/downloads/data`:
+download that keeps failing"). On the release server, in a new scratch directory
+(never the download job's workspace), with `<N-1>` and `<N-2>` filled in:
 
 ```bash
-set -e
+mkdir zinc-check && cd zinc-check
+bash -eu <<'EOF'
+shopt -s nullglob
+base=s3://reactome/private/releases
+folder=$base/<N-1>/add_links/downloads/data
+older=$base/<N-2>/add_links/downloads/data
+mkdir -p downloads older
 aws s3 cp "$folder/files_and_sizes.txt" listed.txt
-grep -E ' downloads/zinc_uniprot_ortholog\.(txt|csv)$' listed.txt
-if grep -q ' downloads/carried_over\.txt$' listed.txt; then
-  aws s3 cp "$folder/carried_over.txt" previous_carried_over.txt
-  grep zinc_uniprot_ortholog previous_carried_over.txt || echo "neither carried over"
-fi
+grep -E ' downloads/zinc_uniprot_ortholog\.(txt|csv)$' listed.txt || echo "NOT LISTED in <N-1>"
+for name in carried_over.txt downloaded.txt; do
+  if grep -qE " (downloads|\.)/$name\$" listed.txt; then
+    aws s3 cp "$folder/$name" "previous_$name"
+    grep zinc_uniprot_ortholog "previous_$name" || echo "neither named in $name"
+  else
+    echo "<N-1> lists no $name"
+  fi
+done
 for f in zinc_uniprot_ortholog.txt zinc_uniprot_ortholog.csv; do
   aws s3 cp "$folder/$f" "downloads/$f"
-  aws s3 cp "$older/$f" "older/$f" || echo "no <N-2> copy of $f"
-  aws s3 ls "$folder/$f"
+  if aws s3 ls "$older/$f" >/dev/null; then
+    aws s3 cp "$older/$f" "older/$f"
+  else
+    echo "no <N-2> copy of $f"
+  fi
 done
-stat --printf='%s %n\n' downloads/zinc_uniprot_ortholog.*
-sha256sum downloads/zinc_uniprot_ortholog.* older/zinc_uniprot_ortholog.*
+stat --printf='%s %n\n' downloads/*
+sha256sum downloads/* older/*
+EOF
 ```
 
-with `older` the same folder for release `<N-2>`. Expected: the listing names both
-files and the sizes match it; if the listing names `carried_over.txt`, it names
-neither file (a `carried_over.txt` the listing does not name is a leftover from an
-earlier build and is ignored); each file's SHA-256 differs from `<N-2>`'s and its S3
-time falls on `<N-1>`'s download build, so it was really downloaded then (before
-this feature a carry-over was silent). Run `ZincFileFormat.checkFile` on both files
-(a small scratch test that calls it, not committed), so a saved CAPTCHA page does not
-qualify. Once User Story 6 has merged, run the pair counter on them
-too. Record in the pull request the sizes, row counts and SHA-256. If they
-qualify and User Story 2 and T078 have merged, the release carries them over through
-`downloads/carried_over.txt` (T077, T078; contracts/cli.md, "Download step"), which the summary lists under "Carried over
-(not downloaded)". If not, the release skips the two resources (spec, Assumptions,
-"ZINC15"). Do not touch the files to make them look fresh.
+Expected: both files are listed and their sizes match the listing; if `<N-1>` lists a
+`carried_over.txt`, it names neither file (one it does not list is a leftover from an
+earlier build and is ignored); if it lists a `downloaded.txt`, it names both with these
+SHA-256s. `<N-1>` ran before FR-036, so it most likely has no `downloaded.txt`, and
+whether it really downloaded the files is checked by hand: its download build's
+console log must show ZincTarget and ZincSubstances downloaded (not skipped as fresh,
+not failed). S3 times do not help: the download job copies every file to S3 again on
+each successful build. Compare the SHA-256s with `<N-2>`'s: ZINC15 is frozen, so
+identical files are expected and are a reason to read the log closely, not a verdict.
+Run `ZincFileFormat.checkFile` on both files (a small scratch test that calls it, not
+committed), so a saved CAPTCHA page does not qualify. Once User Story 6 has merged,
+run the pair counter on them too. Record in the pull request the sizes, row counts,
+SHA-256s and what the build log showed. If they qualify, and User Story 2, FR-034
+(T078) and FR-035 (T081) have merged, the release carries them over through
+`downloads/carried_over.txt` (T077, T078; contracts/cli.md, "Download step"), which the
+summary lists under "Carried over (not downloaded)". If not, the release skips the two
+resources (spec, Assumptions, "ZINC15"). Do not touch the files to make them look
+fresh. Delete the scratch directory afterwards.
 
 ### Verifier sizes (before the User Story 7 change merges)
 

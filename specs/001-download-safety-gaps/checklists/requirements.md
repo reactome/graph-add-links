@@ -81,3 +81,10 @@
   file fail, allowances for unknown or repeated paths refused); FR-034 waits for User
   Story 2; a skipped resource is restored only after the insertion job. The decisions
   are the user's, under Clarifications. Re-checked: 16/16.
+- 2026-12-28: after the eighth, agent review of #44: FR-035 extended (a carried-over
+  file must be in the previous listing, and in the previous release's `downloaded.txt`
+  with the same SHA-256, or checked by hand when there is none), FR-036 (the download
+  record) and the record-file format added; one gate for carry-over (User Story 2,
+  FR-034, FR-035); a skipped resource restored only after the insertion job has
+  succeeded or been finished, including any resume; SC-010 covers FR-035. The
+  decision is the user's, under Clarifications. Re-checked: 16/16.

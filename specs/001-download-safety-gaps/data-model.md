@@ -92,3 +92,15 @@ Unchanged in shape; the rule is new for two retrievers (FR-018 to FR-020):
 - Before writing, stale files of the same target named exactly `<localName>.<UUID>.part`
   are deleted; no other file is touched.
 - The file gets the permissions a direct write would (process umask), as today.
+
+## Download record files (in the download directory)
+
+Read and written through one parser, `DownloadRecords` (spec FR-034 to FR-036). One
+line per file, fields separated by a tab; the path is as under the download directory,
+with no `downloads/` or `./`; the SHA-256 is 64 lowercase hexadecimal digits. Both
+files are listed and uploaded with the release's downloads and are not size-checked.
+
+| File | Written by | Fields | Rules |
+|---|---|---|---|
+| `carried_over.txt` | the release manager | path, release it came from, SHA-256 | A repeated path or malformed line is an error. The download step skips and checks each file (FR-034); the verifier checks each line against the previous release (FR-035). |
+| `downloaded.txt` | the download step, after each successful download | path, SHA-256, UTC time | Appended, never rewritten, so it survives reruns within a release; the last line for a path counts. Never written for a fresh or carried-over file (FR-036). |
