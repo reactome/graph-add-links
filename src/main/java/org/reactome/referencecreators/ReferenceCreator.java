@@ -56,6 +56,12 @@ public abstract class ReferenceCreator implements IdentifierCreator {
         return this.referenceDatabase;
     }
 
+    /**
+     * @return Map of source identifier to the resource identifiers to link it to. For a creator whose identifiers
+     * are scoped by species (SpeciesScopedUniProtReferenceCreator: EnsEMBLGene, EnsEMBLTranscript, EnsEMBLPeptide),
+     * the keys are the accessions to fetch and every value is empty: its identifiers come only from
+     * getIdentifierValues(IdentifierNode), never from this map
+     */
     public Map<String, Set<String>> getSourceIdentifierToReferenceIdentifiers() {
         return this.sourceIdentifierToReferenceIdentifiers;
     }

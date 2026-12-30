@@ -89,7 +89,8 @@ public class SpeciesScopedUniProtReferenceCreator extends UniProtDatabaseIdentif
             int matchCount = speciesToMatchCount.getOrDefault(speciesName, 0);
             logger.info(getResourceName() + " " + speciesName + ": " + accessionCount + " UniProt accessions, " +
                 matchCount + " ReferenceGeneProducts to link");
-            if (accessionCount > 0 && matchCount == 0) {
+            // Every species here has accessions: the processor refuses an empty file
+            if (matchCount == 0) {
                 speciesWithoutMatches.add(speciesName);
                 logger.warn(getResourceName() + ": no " + speciesName + " ReferenceGeneProduct matched any of " +
                     accessionCount + " accessions, so that species gets no links. Check that \"" + speciesName +

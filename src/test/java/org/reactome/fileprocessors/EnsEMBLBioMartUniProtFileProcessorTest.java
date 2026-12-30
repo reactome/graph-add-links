@@ -112,6 +112,17 @@ public class EnsEMBLBioMartUniProtFileProcessorTest {
     }
 
     @Test
+    public void lineWithATrailingTabIsRefused() throws IOException {
+        // An empty fifth column is still a fifth column: BioMart was asked for exactly four (#66)
+        Path mouse = write("mmusculus_uniprot",
+            "ENSMUSG00000040158\tENSMUST00000040687\tENSMUSP00000047410\tQ9DBG9\t");
+
+        IOException e = assertThrows(IOException.class,
+            () -> new EnsEMBLGeneFileProcessor(mouse).getSpeciesToUniProtToEnsEMBLIdentifiers());
+        assertTrue(e.getMessage().contains(mouse.toString()) && e.getMessage().contains("line 1"), e.getMessage());
+    }
+
+    @Test
     public void emptyFileIsRefused() throws IOException {
         Path emptyMouse = write("mmusculus_uniprot");
 
