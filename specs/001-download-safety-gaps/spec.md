@@ -212,7 +212,7 @@ written with Claude):
 - Q: Constitution 1.0.0 reads as ratified beside "draft / Ratified: not yet". → A: The
   amendment is 0.2.0; ratification is separate.
 
-From the re-review of #44 at a1c462d (adamjohnwright, written with Claude):
+From the Claude review of #44 at a1c462d:
 
 - Q: A file that is "NOT ACCOUNTED FOR" without anyone putting it in place by hand (a
   half-written UniProt file, a build before FR-036, an earlier release's folder): how
