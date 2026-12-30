@@ -102,17 +102,17 @@ list after it is exactly what `-l` prints.)
   - otherwise: remove the resource from `identifier-resources.json` for this release,
     in a reviewed pull request, and restore it only after this release's insertion job
     has succeeded, or been finished by hand, including any resume.
-- A file the verifier fails as "NOT ACCOUNTED FOR" (FR-037), when it was not put in
-  place by hand: for example a UniProt-mapped file half-written by an aborted build
-  (until User Story 5), a file from a build before FR-036 merged, or a folder left by an
-  earlier release's failed build. Delete the file from the download job's `downloads`
-  folder and run the job again, which downloads and records it. Never add a
-  `downloaded.txt` line by hand. A file put in place by hand is carried over as above,
-  or deleted.
 
   Record in the release notes the resource, the reason, the route and, for a
   carried-over file, its release of origin, size and SHA-256; open an issue for each
   resource carried over or skipped.
+- A file the verifier fails as "NOT ACCOUNTED FOR" (FR-037), when it was not put in
+  place by hand: for example a UniProt-mapped file half-written by an aborted build
+  (until User Story 5), a file from a build before FR-036 merged, or a folder left by an
+  earlier release's failed build. Delete each such file (or the whole leftover
+  `downloads` folder) and run the job again, which downloads and records them. Never
+  add a `downloaded.txt` line by hand. A file put in place by hand is carried over as
+  above, or deleted.
 - No file is ever seen partly written; a failed download leaves no `.part` file behind.
 
 ## Insert step (`-i`)

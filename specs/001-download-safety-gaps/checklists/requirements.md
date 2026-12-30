@@ -117,4 +117,8 @@
   the file, run the download job again) and T083's merge timing; the record files say
   a malformed `downloaded.txt` line is ignored with a warning and each line is written
   in one write; T077 has the insertion-notes condition; the plan's file list has the
-  `releaseNumber` work. Re-checked: 16/16.
+  `releaseNumber` work. Re-checked: 16/16. After an agent re-review of that change: a
+  newline is written first when `downloaded.txt` does not end with one; T083's merge
+  timing is stated by what the current release's files were downloaded by; the
+  recovery covers a whole leftover folder; the release-notes paragraph in
+  contracts/cli.md is back under its bullet. Re-checked: 16/16.

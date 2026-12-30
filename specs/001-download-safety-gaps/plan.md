@@ -195,8 +195,9 @@ constitution 0.2.0. If #54 is changed or refused, #44's carry-over parts change 
 0. **ZINC15** (#38): remove the 6 resources that check listings, in a small pull
    request reverted when #38 is fixed; unless ZINC gives automated access, skip the
    other 2 for the next release (T022); and the download record (T082), then the
-   verifier's check that every file is accounted for (T083), which does not merge while
-   a release's download builds are under way.
+   verifier's check that every file is accounted for (T083), which merges only once every
+   file in the current release's `downloads` folder was downloaded by a build that
+   included T082.
    Before the next release: their missing files already stop it. Carry-over itself
    (T077, T078) comes after US2 (1), US7 (0b, whose T081 brings the record parser) and
    the constitution amendment (T079), and its use in a release also waits for US6a (5):
