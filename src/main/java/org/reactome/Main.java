@@ -5,6 +5,7 @@ import com.beust.jcommander.Parameter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.json.JSONObject;
+import org.reactome.fileprocessors.EnsEMBLBioMartUniProtFileProcessor;
 import org.reactome.fileprocessors.FileProcessor;
 import org.reactome.retrievers.Retriever;
 import org.reactome.resource.ctdgene.CTDGeneFileProcessor;
@@ -259,8 +260,14 @@ public class Main {
             );
         }
 
+        // The EnsEMBL creators take the mapping per species, so each ReferenceGeneProduct gets only its own
+        // species' Ensembl identifiers (#57)
+        Map<String, ?> sourceToResourceIdentifiers = fileProcessor instanceof EnsEMBLBioMartUniProtFileProcessor
+            ? ((EnsEMBLBioMartUniProtFileProcessor) fileProcessor).getSpeciesToUniProtToEnsEMBLIdentifiers()
+            : fileProcessor.getSourceToResourceIdentifiers();
+
         return (IdentifierCreator) Class.forName(resourceIdentifierCreator)
-            .getDeclaredConstructor(Map.class).newInstance(fileProcessor.getSourceToResourceIdentifiers());
+            .getDeclaredConstructor(Map.class).newInstance(sourceToResourceIdentifiers);
     }
 
     private String getResourceIdentifierCreatorName(String resourceName) {

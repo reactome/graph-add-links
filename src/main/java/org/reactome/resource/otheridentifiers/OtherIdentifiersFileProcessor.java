@@ -166,7 +166,7 @@ public class OtherIdentifiersFileProcessor implements FileProcessor {
     private Map<String, Path> getSpeciesToFilePath(List<Path> filePaths) {
         Map<String, Path> speciesToFilePath = new LinkedHashMap<>();
         for (Path filePath : filePaths) {
-            String bioMartSpeciesName = getBioMartSpeciesName(filePath);
+            String bioMartSpeciesName = EnsEMBLBioMartUtils.getBioMartSpeciesName(filePath);
             // Fail fast on unknown species rather than silently skipping them
             EnsEMBLBioMartUtils.getReactomeSpeciesName(bioMartSpeciesName);
 
@@ -178,18 +178,6 @@ public class OtherIdentifiersFileProcessor implements FileProcessor {
             }
         }
         return speciesToFilePath;
-    }
-
-    static String getBioMartSpeciesName(Path filePath) {
-        String fileName = filePath.getFileName().toString();
-        int separatorIndex = fileName.indexOf('_');
-        if (separatorIndex <= 0) {
-            throw new IllegalArgumentException(
-                "Unable to determine species from BioMart file name " + fileName +
-                " (expected <biomartSpecies>_<suffix>)"
-            );
-        }
-        return fileName.substring(0, separatorIndex);
     }
 
     private void warnOfUnpairedSpecies(

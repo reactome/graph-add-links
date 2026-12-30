@@ -1,7 +1,6 @@
 package org.reactome.resource.ensemblpeptide;
 
-import org.reactome.graphnodes.ReferenceSequence;
-import org.reactome.referencecreators.UniProtDatabaseIdentifierReferenceCreator;
+import org.reactome.referencecreators.SpeciesScopedUniProtReferenceCreator;
 
 import java.util.Map;
 import java.util.Set;
@@ -10,9 +9,13 @@ import java.util.Set;
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  * Created 7/8/2024
  */
-public class EnsEMBLPeptideReferenceCreator extends UniProtDatabaseIdentifierReferenceCreator {
+public class EnsEMBLPeptideReferenceCreator extends SpeciesScopedUniProtReferenceCreator {
 
-    public EnsEMBLPeptideReferenceCreator(Map<String, Set<String>> uniProtToResourceIdentifiers) {
-        super("EnsEMBLPeptide", uniProtToResourceIdentifiers);
+    /**
+     * @param speciesToUniProtToResourceIdentifiers Map of Reactome species name to a map of UniProt accession to
+     * EnsEMBL peptide identifiers, as EnsEMBLBioMartUniProtFileProcessor.getSpeciesToUniProtToEnsEMBLIdentifiers gives
+     */
+    public EnsEMBLPeptideReferenceCreator(Map<String, Map<String, Set<String>>> speciesToUniProtToResourceIdentifiers) {
+        super("EnsEMBLPeptide", speciesToUniProtToResourceIdentifiers);
     }
 }
