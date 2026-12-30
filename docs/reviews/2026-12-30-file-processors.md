@@ -94,18 +94,18 @@ string that only starts or ends with an accession), #41 (ZINC's bare-comma CSV s
 
 ## Proposed follow-ups
 
-To be opened as issues once this pull request is reviewed, as CLAUDE.md asks.
+Opened as issues on 2026-12-30, as CLAUDE.md asks.
 
 | Proposal | Covers | Kind |
 |---|---|---|
-| **EnsEMBL Gene, Transcript and Peptide: keep species apart.** Join each UniProt accession only to Ensembl ids from its own species' file, as OtherIdentifiers does, and add a test with the fly/mouse fixture in both orders. Delete the unused `EnsemblBioMartFileProcessor`. | 1, 14 | Issue, first: a wrong link today |
-| **Mondo: parse OBO blocks properly.** End the current term at any block header, skip non-Term blocks, skip `is_obsolete: true` terms, and decide which cross-reference qualifiers count. Test with a file ending in a `[Typedef]`. | 2, 9 | Issue |
-| **PharmacoDB: join on real CIDs only.** Ignore empty or "NA" CIDs on both sides, warn on a CID shared by two compounds rather than keeping the last, and fix `mark()`/`reset()`. Add a test. | 3, 4, 5 | Issue |
-| **Unzip safely.** Refuse an entry whose path leaves the download folder, and read the extract by the entry's real name or check that the archive has the expected entry. | 6 | Issue |
-| **Columns by header name.** Find columns by name where the file has a header (HPA, RGD, CTD's `# Fields:`, ComplexPortal, Xenbase, ZFIN, MGI), fail on a missing column, and check target identifiers against their format. Split multi-accession cells. | 7, 12 | Issue, or one per resource as they are touched |
-| **Decide and record three behaviours**: which ComplexPortal qualifiers count as the same complex; whether FlyBase keeps only *D. melanogaster* rows; whether OMIM's `gene/phenotype` rows are wanted. | 8, 10, 11 | One issue, a question for the team |
-| **A test per processor**, on a small fixture in the upstream format, starting with those in findings 1 to 3 and 7. | 13 | Issue (could become a spec if it grows) |
-| **Minor**: delete the unused ComplexPortal processor, close streams, remove GTP Ligands' dead check, check RefSeqRNA's URL live. | 14–16 | Issue |
+| **EnsEMBL Gene, Transcript and Peptide: keep species apart.** Join each UniProt accession only to Ensembl ids from its own species' file, as OtherIdentifiers does, and add a test with the fly/mouse fixture in both orders. Delete the unused `EnsemblBioMartFileProcessor`. | 1, 14 | #57, first: a wrong link today |
+| **Mondo: parse OBO blocks properly.** End the current term at any block header, skip non-Term blocks, skip `is_obsolete: true` terms, and decide which cross-reference qualifiers count. Test with a file ending in a `[Typedef]`. | 2, 9 | #58 |
+| **PharmacoDB: join on real CIDs only.** Ignore empty or "NA" CIDs on both sides, warn on a CID shared by two compounds rather than keeping the last, and fix `mark()`/`reset()`. Add a test. | 3, 4, 5 | #59 |
+| **Unzip safely.** Refuse an entry whose path leaves the download folder, and read the extract by the entry's real name or check that the archive has the expected entry. | 6 | #60 |
+| **Columns by header name.** Find columns by name where the file has a header (HPA, RGD, CTD's `# Fields:`, ComplexPortal, Xenbase, ZFIN, MGI), fail on a missing column, and check target identifiers against their format. Split multi-accession cells. | 7, 12 | #61 (one pull request per resource, as they are touched) |
+| **Decide and record three behaviours**: which ComplexPortal qualifiers count as the same complex; whether FlyBase keeps only *D. melanogaster* rows; whether OMIM's `gene/phenotype` rows are wanted. | 8, 10, 11 | #62, a question for the team |
+| **A test per processor**, on a small fixture in the upstream format, starting with those in findings 1 to 3 and 7. | 13 | #63 (could become a spec if it grows) |
+| **Minor**: delete the unused ComplexPortal processor, close streams, remove GTP Ligands' dead check, check RefSeqRNA's URL live. | 14–16 | #64 |
 
 Findings 1 to 3 are wrong links, so they come before the next release if they can.
 Each fix changes how a resource is processed, so each pull request says whether it was
