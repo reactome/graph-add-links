@@ -78,15 +78,7 @@ public class SpeciesScopedUniProtReferenceCreator extends UniProtDatabaseIdentif
      * @return The species whose accessions matched no ReferenceGeneProduct
      */
     Set<String> logMatchesPerSpecies(List<? extends IdentifierNode> identifierNodes) {
-        // Counted by dbId: the fetched list can hold one ReferenceGeneProduct more than once
-        Map<String, Set<Long>> speciesToMatchedDbIds = new HashMap<>();
-        for (IdentifierNode identifierNode : identifierNodes) {
-            if (!getIdentifierValues(identifierNode).isEmpty()) {
-                speciesToMatchedDbIds.computeIfAbsent(
-                    ((ReferenceGeneProduct) identifierNode).getSpeciesName(), k -> new HashSet<>()
-                ).add(identifierNode.getDbId());
-            }
-        }
+        Map<String, Integer> speciesToMatchCount = countMatchesPerSpecies(identifierNodes);
 
         Set<String> speciesWithoutMatches = new TreeSet<>();
         for (Map.Entry<String, Map<String, Set<String>>> entry :
@@ -94,7 +86,7 @@ public class SpeciesScopedUniProtReferenceCreator extends UniProtDatabaseIdentif
 
             String speciesName = entry.getKey();
             int accessionCount = entry.getValue().size();
-            int matchCount = speciesToMatchedDbIds.getOrDefault(speciesName, Collections.emptySet()).size();
+            int matchCount = speciesToMatchCount.getOrDefault(speciesName, 0);
             logger.info(getResourceName() + " " + speciesName + ": " + accessionCount + " UniProt accessions, " +
                 matchCount + " ReferenceGeneProducts to link");
             if (accessionCount > 0 && matchCount == 0) {
@@ -105,6 +97,24 @@ public class SpeciesScopedUniProtReferenceCreator extends UniProtDatabaseIdentif
             }
         }
         return speciesWithoutMatches;
+    }
+
+    /**
+     * @return Map of species name to the number of its ReferenceGeneProducts that get identifiers, each counted once
+     * by dbId: the fetched list can hold one ReferenceGeneProduct more than once
+     */
+    Map<String, Integer> countMatchesPerSpecies(List<? extends IdentifierNode> identifierNodes) {
+        Map<String, Set<Long>> speciesToMatchedDbIds = new HashMap<>();
+        for (IdentifierNode identifierNode : identifierNodes) {
+            if (!getIdentifierValues(identifierNode).isEmpty()) {
+                speciesToMatchedDbIds.computeIfAbsent(
+                    ((ReferenceGeneProduct) identifierNode).getSpeciesName(), k -> new HashSet<>()
+                ).add(identifierNode.getDbId());
+            }
+        }
+        Map<String, Integer> speciesToMatchCount = new HashMap<>();
+        speciesToMatchedDbIds.forEach((speciesName, dbIds) -> speciesToMatchCount.put(speciesName, dbIds.size()));
+        return speciesToMatchCount;
     }
 
     private static Map<String, Set<String>> getAccessionsOfEverySpecies(

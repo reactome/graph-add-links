@@ -95,6 +95,24 @@ public class SpeciesScopedUniProtReferenceCreatorTest {
     }
 
     @Test
+    public void matchesAreCountedOncePerReferenceGeneProduct() {
+        SpeciesScopedUniProtReferenceCreator creator =
+            new SpeciesScopedUniProtReferenceCreator("EnsEMBLGene", speciesToUniProtToEnsEMBLIdentifiers());
+        ReferenceGeneProduct mouse = referenceGeneProduct("Q9DBG9", "Mus musculus");
+        when(mouse.getDbId()).thenReturn(1L);
+        ReferenceGeneProduct mouseIsoform = referenceGeneProduct("Q9DBG9", "Mus musculus");
+        when(mouseIsoform.getDbId()).thenReturn(2L);
+        ReferenceGeneProduct fly = referenceGeneProduct("Q9DBG9", "Drosophila melanogaster");
+        when(fly.getDbId()).thenReturn(3L);
+
+        // The fetched list can hold one ReferenceGeneProduct more than once
+        Map<String, Integer> expected = new HashMap<>();
+        expected.put("Mus musculus", 2);
+        expected.put("Drosophila melanogaster", 1);
+        assertEquals(expected, creator.countMatchesPerSpecies(Arrays.asList(mouse, mouse, mouseIsoform, fly, fly)));
+    }
+
+    @Test
     public void ensEMBLCreatorsTakeTheSpeciesMapAsMainBuildsThem() throws Exception {
         Map<String, Map<String, Set<String>>> speciesMap = speciesToUniProtToEnsEMBLIdentifiers();
 
