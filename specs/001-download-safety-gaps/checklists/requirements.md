@@ -113,3 +113,8 @@
   User Story 6a (T050 to T059), the pair counter included; the minimum is checked for
   the resource with the carried-over file in place, not for the file alone; the plan
   cites constitution 0.2.0. Re-checked: 16/16.
+- 2026-12-30: after the re-review of #44 at a1c462d: FR-037 gains its recovery (delete
+  the file, run the download job again) and T083's merge timing; the record files say
+  a malformed `downloaded.txt` line is ignored with a warning and each line is written
+  in one write; T077 has the insertion-notes condition; the plan's file list has the
+  `releaseNumber` work. Re-checked: 16/16.

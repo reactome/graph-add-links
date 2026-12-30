@@ -126,14 +126,15 @@ specs/001-download-safety-gaps/
 Paths under `src/main/java/org/reactome/` unless shown otherwise; **new** marks new files.
 
 ```text
-Main.java                                  # exitStatusFor(args, run): parse args (exit 2 on a bad option), call RunCommand, exit 3 on an unexpected error (R18)
+Main.java                                  # exitStatusFor(args, run): parse args (exit 2 on a bad option, or on a download run without a whole-number releaseNumber), call RunCommand, exit 3 on an unexpected error (R18, FR-036)
+utils/ConfigParser.java                    # releaseNumber from config.properties (FR-036)
 run/RunCommand.java                        # new: -r check, downloads with waits between attempts, insertions, summary, status
 run/ResourceFactory.java                   # new: finds a resource's retriever, processor and creator by name
 run/RunReport.java                         # new: per-resource outcomes (thread-safe), summary, exit status
 run/ResourceNames.java                     # new: validate -r names, case-only suggestion (US3)
 run/IdentifierPairCheck.java               # new: count pairs, compare with minimum (US6)
 retrievers/SingleRetriever.java            # gains writeLocalFile + LocalFileWriter, stale .part cleanup (US5); honours carried_over.txt (FR-034), writes downloaded.txt (FR-036)
-utils/DownloadRecords.java                 # new: one parser for carried_over.txt and downloaded.txt (FR-034 to FR-036)
+utils/DownloadRecords.java                 # new: one parser for carried_over.txt and downloaded.txt (FR-034 to FR-036); a malformed downloaded.txt line ignored with a warning
 retrievers/BasicFileRetriever.java         # private checkFileResponse (status, HTML) in transferResponseBody (US1); helper moved up
 retrievers/UniProtMapperRetriever.java     # one writeLocalFile; curl --fail, timeouts, exit status, job ERROR/FAILED/ABORTED, results parsed (US5)
 retrievers/SelfReferringUniProtRetriever.java  # one writeLocalFile, no append (US5)
@@ -153,7 +154,7 @@ resource/pharmacodb/PharmacoDBFileRetriever.java   # package-private constructor
 resource/flybase/FlyBaseFileRetriever.java   # package-private constructor taking the Downloadable, for its tests (US1, used by US5)
 verifier/Verifier.java, verifier/TooSmallFile.java   # --previous_listing, --allow_decrease, exitStatusFor, files matched by path, bad listings fail, carried_over.txt checks, every file accounted for (FR-037) (US7, R20, FR-035)
 verifier/Utils.java                        # S3 listing fallback removed (US7)
-Jenkinsfile-Downloads                      # previous listing and carried_over.txt copied, ALLOWED_DECREASES parameter checked (US7)
+Jenkinsfile-Downloads                      # previous listing and carried_over.txt copied, ALLOWED_DECREASES parameter checked (US7); Config's releaseNumber checked against the release (FR-036)
 README.md                                  # exit status, -r checking, minimums, the verifier, carry-over, the resource list
 
 src/test/java/org/reactome/
@@ -166,6 +167,7 @@ src/test/java/org/reactome/
 ├── retrievers/BasicFileRetrieverResponseTest.java     # new: statuses, redirect, HTML; TruncatedChunkedResponseTest.java: cut-short chunked body
 ├── retrievers/SingleRetrieverWriteTest.java           # new: stale .part clean-up, permissions
 ├── retrievers/SingleRetrieverCarriedOverTest.java     # new: carried_over.txt (FR-034)
+├── retrievers/SingleRetrieverDownloadRecordTest.java  # new: downloaded.txt, releaseNumber (FR-036)
 ├── resource/flybase/, pharostargets/, pharosligands/ # timeout tests; FlyBase listing status
 ├── resource/pharmacodb/PharmacoDBFileRetrieverTest.java   # new: a real two-file retriever against a local server (US1)
 ├── utils/zinc/ZincRetrieverConfigurationTest.java     # changed: 2 ZINC15 resources, not 8
@@ -193,7 +195,8 @@ constitution 0.2.0. If #54 is changed or refused, #44's carry-over parts change 
 0. **ZINC15** (#38): remove the 6 resources that check listings, in a small pull
    request reverted when #38 is fixed; unless ZINC gives automated access, skip the
    other 2 for the next release (T022); and the download record (T082), then the
-   verifier's check that every file is accounted for (T083).
+   verifier's check that every file is accounted for (T083), which does not merge while
+   a release's download builds are under way.
    Before the next release: their missing files already stop it. Carry-over itself
    (T077, T078) comes after US2 (1), US7 (0b, whose T081 brings the record parser) and
    the constitution amendment (T079), and its use in a release also waits for US6a (5):

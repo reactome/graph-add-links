@@ -212,6 +212,16 @@ written with Claude):
 - Q: Constitution 1.0.0 reads as ratified beside "draft / Ratified: not yet". → A: The
   amendment is 0.2.0; ratification is separate.
 
+From the re-review of #44 at a1c462d (adamjohnwright, written with Claude):
+
+- Q: A file that is "NOT ACCOUNTED FOR" without anyone putting it in place by hand (a
+  half-written UniProt file, a build before FR-036, an earlier release's folder): how
+  does the release go on? → A: Delete the file and run the download job again; never
+  add a `downloaded.txt` line by hand. FR-037's check does not merge mid-release (FR-037).
+- Q: A malformed `downloaded.txt` line, such as one cut short by a killed JVM? → A: It is
+  ignored with a warning, so only its file loses its record; each line is written in a
+  single write ending with its newline (record files, under FR-036).
+
 ## User Scenarios & Testing *(mandatory)*
 
 The users are the release team who run the pipeline (by hand or from Jenkins) before
@@ -701,7 +711,13 @@ and that a file allowed a larger decrease by name passes while the others keep 1
   release's `carried_over.txt`: so a file put in place by hand, restored from another
   release, or left in the workspace by an earlier release, is never passed as fresh.
   A rerun within the release keeps the earlier build's lines, so a file downloaded by
-  an earlier build of the same release passes.
+  an earlier build of the same release passes. Ordinary runs can also leave such a
+  file: a UniProt-mapped file half-written by an aborted build (until User Story 5),
+  files from builds before FR-036 merged, or a folder from an earlier release's failed
+  build. The recovery is to delete the file and run the download job again, which
+  downloads and records it (contracts/cli.md); a `downloaded.txt` line is never added
+  by hand. FR-037's check (T083) does not merge while a release's download builds are
+  under way, since files those builds downloaded have no line.
 - **FR-036**: The download step MUST append to `downloaded.txt` at the top of the
   download directory a line for each file it downloads (its path, the release, its
   SHA-256 and the time, in UTC), keeping earlier lines, so the record survives reruns
@@ -717,7 +733,11 @@ and that a file allowed a larger decrease by name passes while the others keep 1
 - **Record files** (`carried_over.txt`, `downloaded.txt`): one line per file, fields
   separated by a tab, the path as under the download directory with no `downloads/` or
   `./`, the SHA-256 as 64 lowercase hexadecimal digits. In `carried_over.txt` a repeated
-  path or a malformed line is an error. Neither file is size-checked. The verifier and
+  path or a malformed line is an error. In `downloaded.txt` a malformed line, such as
+  one cut short when the JVM was killed, is ignored with a warning naming its line
+  number, so only its file loses its record (and fails FR-037, or cannot be carried
+  over from that release); the download step writes each line in a single write that
+  ends with its newline. Neither file is size-checked. The verifier and
   the download step read them through one parser.
 
 **Carried-over files (Assumptions, "A download that keeps failing")**
