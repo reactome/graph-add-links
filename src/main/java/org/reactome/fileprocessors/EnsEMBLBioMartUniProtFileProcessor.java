@@ -21,6 +21,8 @@ import java.util.*;
  */
 public abstract class EnsEMBLBioMartUniProtFileProcessor implements FileProcessor {
     private static final int UNIPROT_IDENTIFIER_INDEX = 3;
+    // The BioMart query asks for exactly gene, transcript, peptide and the UniProt accession (header="0")
+    private static final int COLUMN_COUNT = 4;
 
     private final Path[] uniProtFilePaths;
     private Map<String, Map<String, Set<String>>> speciesToUniProtToEnsEMBLIdentifiers;
@@ -81,9 +83,9 @@ public abstract class EnsEMBLBioMartUniProtFileProcessor implements FileProcesso
     }
 
     /**
-     * @throws IOException if the file can not be read, or a line has fewer than 4 columns or an empty accession or
-     * Ensembl identifier: such a line means the file is not what was downloaded and checked, so nothing from it is
-     * used
+     * @throws IOException if the file can not be read or is empty, or a line does not have exactly 4 columns or has
+     * an empty accession or Ensembl identifier: such a file is not what was downloaded and checked, so nothing from
+     * it is used
      */
     private Map<String, Set<String>> getUniProtToEnsEMBLIdentifiers(Path uniProtFilePath) throws IOException {
         Map<String, Set<String>> uniProtToEnsEMBLIdentifiers = new HashMap<>();
@@ -93,9 +95,9 @@ public abstract class EnsEMBLBioMartUniProtFileProcessor implements FileProcesso
             while ((fileLine = reader.readLine()) != null) {
                 lineNumber++;
                 String[] columns = fileLine.split("\t", -1);
-                if (columns.length <= UNIPROT_IDENTIFIER_INDEX) {
+                if (columns.length != COLUMN_COUNT) {
                     throw new IOException(describeBadLine(uniProtFilePath, lineNumber,
-                        "has " + columns.length + " columns, expected at least " + (UNIPROT_IDENTIFIER_INDEX + 1)));
+                        "has " + columns.length + " columns, expected " + COLUMN_COUNT));
                 }
                 String uniProtIdentifier = columns[UNIPROT_IDENTIFIER_INDEX].trim();
                 String ensEMBLIdentifier = columns[getEnsEMBLIdentifierIndex()].trim();
@@ -107,6 +109,10 @@ public abstract class EnsEMBLBioMartUniProtFileProcessor implements FileProcesso
                 uniProtToEnsEMBLIdentifiers.computeIfAbsent(uniProtIdentifier, k -> new HashSet<>())
                     .add(ensEMBLIdentifier);
             }
+        }
+        // The download refuses an answer with no rows, so an empty file here is not one it saved
+        if (uniProtToEnsEMBLIdentifiers.isEmpty()) {
+            throw new IOException("EnsEMBL BioMart file " + uniProtFilePath + " has no lines");
         }
         return uniProtToEnsEMBLIdentifiers;
     }

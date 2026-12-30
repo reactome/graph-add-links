@@ -102,14 +102,35 @@ public class EnsEMBLBioMartUniProtFileProcessorTest {
     }
 
     @Test
+    public void lineWithTooManyColumnsIsRefused() throws IOException {
+        Path mouse = write("mmusculus_uniprot",
+            "ENSMUSG00000040158\tENSMUST00000040687\tENSMUSP00000047410\tQ9DBG9\textra");
+
+        IOException e = assertThrows(IOException.class,
+            () -> new EnsEMBLGeneFileProcessor(mouse).getSpeciesToUniProtToEnsEMBLIdentifiers());
+        assertTrue(e.getMessage().contains(mouse.toString()) && e.getMessage().contains("line 1"), e.getMessage());
+    }
+
+    @Test
+    public void emptyFileIsRefused() throws IOException {
+        Path emptyMouse = write("mmusculus_uniprot");
+
+        IOException e = assertThrows(IOException.class,
+            () -> new EnsEMBLGeneFileProcessor(flyUniProt(), emptyMouse).getSpeciesToUniProtToEnsEMBLIdentifiers());
+        assertTrue(e.getMessage().contains(emptyMouse.toString()), e.getMessage());
+    }
+
+    @Test
     public void emptyEnsEMBLIdentifierOrAccessionIsRefused() throws IOException {
         Path noPeptide = write("mmusculus_uniprot",
             "ENSMUSG00000040158\tENSMUST00000040687\t\tQ9DBG9");
         // The gene column is there, so only the peptide processor reads the empty column
         assertEquals(set("ENSMUSG00000040158"), new EnsEMBLGeneFileProcessor(noPeptide)
             .getSpeciesToUniProtToEnsEMBLIdentifiers().get("Mus musculus").get("Q9DBG9"));
-        assertThrows(IOException.class,
+        IOException e = assertThrows(IOException.class,
             () -> new EnsEMBLPeptideFileProcessor(noPeptide).getSpeciesToUniProtToEnsEMBLIdentifiers());
+        assertTrue(e.getMessage().contains(noPeptide.toString()) && e.getMessage().contains("line 1"),
+            e.getMessage());
 
         Path noAccession = write("rnorvegicus_uniprot",
             "ENSRNOG00000000001\tENSRNOT00000000001\tENSRNOP00000000001\t ");

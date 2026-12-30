@@ -78,10 +78,13 @@ public class SpeciesScopedUniProtReferenceCreator extends UniProtDatabaseIdentif
      * @return The species whose accessions matched no ReferenceGeneProduct
      */
     Set<String> logMatchesPerSpecies(List<? extends IdentifierNode> identifierNodes) {
-        Map<String, Integer> speciesToMatchCount = new HashMap<>();
+        // Counted by dbId: the fetched list can hold one ReferenceGeneProduct more than once
+        Map<String, Set<Long>> speciesToMatchedDbIds = new HashMap<>();
         for (IdentifierNode identifierNode : identifierNodes) {
             if (!getIdentifierValues(identifierNode).isEmpty()) {
-                speciesToMatchCount.merge(((ReferenceGeneProduct) identifierNode).getSpeciesName(), 1, Integer::sum);
+                speciesToMatchedDbIds.computeIfAbsent(
+                    ((ReferenceGeneProduct) identifierNode).getSpeciesName(), k -> new HashSet<>()
+                ).add(identifierNode.getDbId());
             }
         }
 
@@ -91,7 +94,7 @@ public class SpeciesScopedUniProtReferenceCreator extends UniProtDatabaseIdentif
 
             String speciesName = entry.getKey();
             int accessionCount = entry.getValue().size();
-            int matchCount = speciesToMatchCount.getOrDefault(speciesName, 0);
+            int matchCount = speciesToMatchedDbIds.getOrDefault(speciesName, Collections.emptySet()).size();
             logger.info(getResourceName() + " " + speciesName + ": " + accessionCount + " UniProt accessions, " +
                 matchCount + " ReferenceGeneProducts to link");
             if (accessionCount > 0 && matchCount == 0) {
