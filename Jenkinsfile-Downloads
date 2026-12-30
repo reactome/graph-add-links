@@ -48,7 +48,7 @@ pipeline{
 					def releaseVersion = utils.getReleaseVersion()
 					def fileListing = "files_and_sizes.txt"
 
-					sh "aws s3 cp s3://reactome/private/releases/$previousReleaseVersion/add_links/downloads/data/$fileListing ."
+					sh "aws s3 cp ${s3ReleaseDirectory()}/$previousReleaseVersion/add_links/downloads/data/$fileListing ."
 					sh "java -jar target/graph-add-links-verifier-jar-with-dependencies.jar --download_directory downloads -r $releaseVersion"
 				}
 			}
@@ -74,9 +74,9 @@ pipeline{
 					def fileListing = "files_and_sizes.txt"
 					def releaseVersion = utils.getReleaseVersion()
 
-					// Creates list of files and their sizes in the "downloads" directory and uploads it to S3
+					// Creates list of files and their sizes in the "downloads" directory; the archive stage uploads it
+					// to S3 (see there).
 					sh "find downloads/ -type f -exec stat --printf=\"%s %n\n\" {} + | sed 's|^\\./||' > $fileListing"
-					sh "aws s3 cp $fileListing s3://reactome/private/releases/$releaseVersion/add_links/downloads/data/"
 				}
 			}
 		}
@@ -104,10 +104,30 @@ pipeline{
 					def logFiles = ["logs/*"]
 					def foldersToDelete = ["logs", "$addlinksFolder"]
 
-					sh "aws s3 cp --recursive ${addlinksFolder} s3://reactome/private/releases/${releaseVersion}/add_links/downloads/data/"
+					def s3Downloads = "${s3ReleaseDirectory()}/${releaseVersion}/add_links/downloads/data/"
+					def fileListing = "files_and_sizes.txt"
+					// A listing from an earlier run of this release is removed first and the new one uploaded
+					// last, so once the removal has finished, an upload that fails or is still running leaves no
+					// listing beside a mix of old and new files, and AddLinks-Insertion, which keeps only the
+					// files a listing names, stops rather than inserting from it. An insertion run that copied the
+					// old listing before the removal is not stopped by this.
+					sh "aws s3 rm ${s3Downloads}${fileListing}"
+					sh "aws s3 cp --recursive ${addlinksFolder} ${s3Downloads}"
+					sh "aws s3 cp ${fileListing} ${s3Downloads}"
 					utils.cleanUpAndArchiveBuildFiles("add_links/downloads", dataFiles, logFiles, foldersToDelete)
 				}
 			}
 		}
 	}
+}
+
+// The S3 folder of all releases, shared with Jenkinsfile-Insertion, which reads what this job uploads.
+// Unset, "aws s3 cp <file> null/..." would copy to a local folder and succeed, so anything but an
+// s3:// address fails the build. A trailing "/" is dropped.
+def s3ReleaseDirectory() {
+	def directory = env.S3_RELEASE_DIRECTORY_URL
+	if (!directory?.startsWith("s3://")) {
+		error("S3_RELEASE_DIRECTORY_URL must be an s3:// address, not '${directory}'")
+	}
+	return directory.replaceAll('/+$', '')
 }
