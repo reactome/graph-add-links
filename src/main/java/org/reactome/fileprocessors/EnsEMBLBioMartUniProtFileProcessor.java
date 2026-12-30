@@ -2,11 +2,11 @@ package org.reactome.fileprocessors;
 
 import org.reactome.otheridentifiers.EnsEMBLBioMartUtils;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.stream.Stream;
 
 /**
  * Reads the EnsEMBL BioMart "&lt;species&gt;_uniprot" files (one per species, lines of
@@ -17,7 +17,7 @@ import java.util.stream.Stream;
  * Q9DBG9). Merging every species into one map made such an accession take the Ensembl identifiers of whichever
  * species file came last, or get a foreign species' identifiers outright (#57). So the mapping is kept per species,
  * and {@link org.reactome.referencecreators.SpeciesScopedUniProtReferenceCreator} gives each ReferenceGeneProduct
- * only the identifiers of its own species.
+ * only the identifiers of its own species. No mapping that combines species is offered.
  */
 public abstract class EnsEMBLBioMartUniProtFileProcessor implements FileProcessor {
     private static final int UNIPROT_IDENTIFIER_INDEX = 3;
@@ -47,20 +47,14 @@ public abstract class EnsEMBLBioMartUniProtFileProcessor implements FileProcesso
     }
 
     /**
-     * Every species' identifiers for each accession, combined. For counting identifier pairs only: links must come
-     * from {@link #getSpeciesToUniProtToEnsEMBLIdentifiers()}, so that a ReferenceGeneProduct gets only its own
-     * species' identifiers.
+     * Not supported: a mapping that combines species would give one species' Ensembl identifiers to another
+     * species' ReferenceGeneProducts (#57). Use {@link #getSpeciesToUniProtToEnsEMBLIdentifiers()} instead.
      */
     @Override
-    public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
-        Map<String, Set<String>> uniProtToEnsEMBLIdentifiers = new HashMap<>();
-        for (Map<String, Set<String>> speciesMap : getSpeciesToUniProtToEnsEMBLIdentifiers().values()) {
-            for (Map.Entry<String, Set<String>> entry : speciesMap.entrySet()) {
-                uniProtToEnsEMBLIdentifiers.computeIfAbsent(entry.getKey(), k -> new HashSet<>())
-                    .addAll(entry.getValue());
-            }
-        }
-        return uniProtToEnsEMBLIdentifiers;
+    public Map<String, Set<String>> getSourceToResourceIdentifiers() {
+        throw new UnsupportedOperationException(
+            "EnsEMBL identifiers must be scoped by species; use getSpeciesToUniProtToEnsEMBLIdentifiers()"
+        );
     }
 
     private Map<String, Map<String, Set<String>>> createSpeciesToUniProtToEnsEMBLIdentifiers() throws IOException {
@@ -86,15 +80,38 @@ public abstract class EnsEMBLBioMartUniProtFileProcessor implements FileProcesso
         return speciesToUniProtToEnsEMBLIdentifiers;
     }
 
+    /**
+     * @throws IOException if the file can not be read, or a line has fewer than 4 columns or an empty accession or
+     * Ensembl identifier: such a line means the file is not what was downloaded and checked, so nothing from it is
+     * used
+     */
     private Map<String, Set<String>> getUniProtToEnsEMBLIdentifiers(Path uniProtFilePath) throws IOException {
         Map<String, Set<String>> uniProtToEnsEMBLIdentifiers = new HashMap<>();
-        try (Stream<String> lines = Files.lines(uniProtFilePath)) {
-            lines.forEach(fileLine -> {
-                String[] columns = fileLine.split("\t");
-                uniProtToEnsEMBLIdentifiers.computeIfAbsent(columns[UNIPROT_IDENTIFIER_INDEX], k -> new HashSet<>())
-                    .add(columns[getEnsEMBLIdentifierIndex()]);
-            });
+        try (BufferedReader reader = Files.newBufferedReader(uniProtFilePath)) {
+            String fileLine;
+            int lineNumber = 0;
+            while ((fileLine = reader.readLine()) != null) {
+                lineNumber++;
+                String[] columns = fileLine.split("\t", -1);
+                if (columns.length <= UNIPROT_IDENTIFIER_INDEX) {
+                    throw new IOException(describeBadLine(uniProtFilePath, lineNumber,
+                        "has " + columns.length + " columns, expected at least " + (UNIPROT_IDENTIFIER_INDEX + 1)));
+                }
+                String uniProtIdentifier = columns[UNIPROT_IDENTIFIER_INDEX].trim();
+                String ensEMBLIdentifier = columns[getEnsEMBLIdentifierIndex()].trim();
+                if (uniProtIdentifier.isEmpty() || ensEMBLIdentifier.isEmpty()) {
+                    throw new IOException(describeBadLine(uniProtFilePath, lineNumber,
+                        "has an empty UniProt accession (column " + (UNIPROT_IDENTIFIER_INDEX + 1) + ") or " +
+                        "Ensembl identifier (column " + (getEnsEMBLIdentifierIndex() + 1) + ")"));
+                }
+                uniProtToEnsEMBLIdentifiers.computeIfAbsent(uniProtIdentifier, k -> new HashSet<>())
+                    .add(ensEMBLIdentifier);
+            }
         }
         return uniProtToEnsEMBLIdentifiers;
+    }
+
+    private static String describeBadLine(Path uniProtFilePath, int lineNumber, String problem) {
+        return "EnsEMBL BioMart file " + uniProtFilePath + " line " + lineNumber + " " + problem;
     }
 }

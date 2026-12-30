@@ -1,5 +1,7 @@
 package org.reactome.referencecreators;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.reactome.graphnodes.IdentifierNode;
 import org.reactome.graphnodes.ReferenceGeneProduct;
 
@@ -15,6 +17,8 @@ import java.util.*;
  * OtherIdentifiersCreator does.
  */
 public class SpeciesScopedUniProtReferenceCreator extends UniProtDatabaseIdentifierReferenceCreator {
+    private static final Logger logger = LogManager.getLogger();
+
     private final Map<String, Map<String, Set<String>>> speciesToUniProtToResourceIdentifiers;
 
     /**
@@ -25,9 +29,10 @@ public class SpeciesScopedUniProtReferenceCreator extends UniProtDatabaseIdentif
     public SpeciesScopedUniProtReferenceCreator(
         String resourceName, Map<String, Map<String, Set<String>>> speciesToUniProtToResourceIdentifiers) {
 
-        // The combined map gives the accessions to fetch ReferenceGeneProducts for; the identifiers to link come
-        // from the species map (getIdentifierValues)
-        super(resourceName, combineSpecies(speciesToUniProtToResourceIdentifiers));
+        // The base map holds only the accessions to fetch ReferenceGeneProducts for, with no identifiers, so no
+        // lookup by accession alone can return another species' identifiers; they come from the species map
+        // (getIdentifierValues)
+        super(resourceName, getAccessionsOfEverySpecies(speciesToUniProtToResourceIdentifiers));
         this.speciesToUniProtToResourceIdentifiers = speciesToUniProtToResourceIdentifiers;
     }
 
@@ -47,16 +52,67 @@ public class SpeciesScopedUniProtReferenceCreator extends UniProtDatabaseIdentif
         return resourceIdentifiers != null ? new HashSet<>(resourceIdentifiers) : Collections.emptySet();
     }
 
-    private static Map<String, Set<String>> combineSpecies(
-        Map<String, Map<String, Set<String>>> speciesToUniProtToResourceIdentifiers) {
+    /**
+     * Not supported: an accession alone does not say whose species' identifiers to give. Use
+     * {@link #getIdentifierValues(IdentifierNode)}.
+     */
+    @Override
+    protected Set<String> getIdentifierValues(String sourceIdentifier) {
+        throw new UnsupportedOperationException(
+            getResourceName() + " identifiers are scoped by species; look them up by ReferenceGeneProduct"
+        );
+    }
 
-        Map<String, Set<String>> uniProtToResourceIdentifiers = new HashMap<>();
-        for (Map<String, Set<String>> speciesMap : speciesToUniProtToResourceIdentifiers.values()) {
-            for (Map.Entry<String, Set<String>> entry : speciesMap.entrySet()) {
-                uniProtToResourceIdentifiers.computeIfAbsent(entry.getKey(), k -> new HashSet<>())
-                    .addAll(entry.getValue());
+    @Override
+    protected List<IdentifierNode> getIdentifierNodes() {
+        List<IdentifierNode> identifierNodes = super.getIdentifierNodes();
+        logMatchesPerSpecies(identifierNodes);
+        return identifierNodes;
+    }
+
+    /**
+     * Logs, for each species, how many accessions its file maps and how many ReferenceGeneProducts of that species
+     * they matched, and warns of a species that matched none: most likely its name here no longer matches its
+     * Species.displayName in the graph database, which would silently leave the species without links.
+     *
+     * @return The species whose accessions matched no ReferenceGeneProduct
+     */
+    Set<String> logMatchesPerSpecies(List<? extends IdentifierNode> identifierNodes) {
+        Map<String, Integer> speciesToMatchCount = new HashMap<>();
+        for (IdentifierNode identifierNode : identifierNodes) {
+            if (!getIdentifierValues(identifierNode).isEmpty()) {
+                speciesToMatchCount.merge(((ReferenceGeneProduct) identifierNode).getSpeciesName(), 1, Integer::sum);
             }
         }
-        return uniProtToResourceIdentifiers;
+
+        Set<String> speciesWithoutMatches = new TreeSet<>();
+        for (Map.Entry<String, Map<String, Set<String>>> entry :
+            new TreeMap<>(this.speciesToUniProtToResourceIdentifiers).entrySet()) {
+
+            String speciesName = entry.getKey();
+            int accessionCount = entry.getValue().size();
+            int matchCount = speciesToMatchCount.getOrDefault(speciesName, 0);
+            logger.info(getResourceName() + " " + speciesName + ": " + accessionCount + " UniProt accessions, " +
+                matchCount + " ReferenceGeneProducts to link");
+            if (accessionCount > 0 && matchCount == 0) {
+                speciesWithoutMatches.add(speciesName);
+                logger.warn(getResourceName() + ": no " + speciesName + " ReferenceGeneProduct matched any of " +
+                    accessionCount + " accessions, so that species gets no links. Check that \"" + speciesName +
+                    "\" is still its Species.displayName in the graph database");
+            }
+        }
+        return speciesWithoutMatches;
+    }
+
+    private static Map<String, Set<String>> getAccessionsOfEverySpecies(
+        Map<String, Map<String, Set<String>>> speciesToUniProtToResourceIdentifiers) {
+
+        Map<String, Set<String>> accessionsWithoutIdentifiers = new HashMap<>();
+        for (Map<String, Set<String>> speciesMap : speciesToUniProtToResourceIdentifiers.values()) {
+            for (String accession : speciesMap.keySet()) {
+                accessionsWithoutIdentifiers.put(accession, Collections.emptySet());
+            }
+        }
+        return accessionsWithoutIdentifiers;
     }
 }

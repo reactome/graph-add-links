@@ -66,11 +66,32 @@ public class SpeciesScopedUniProtReferenceCreatorTest {
     }
 
     @Test
-    public void sourceIdentifiersAreEveryAccessionOfEverySpecies() {
+    public void sourceIdentifiersAreEveryAccessionOfEverySpeciesWithoutIdentifiers() {
         SpeciesScopedUniProtReferenceCreator creator =
             new SpeciesScopedUniProtReferenceCreator("EnsEMBLGene", speciesToUniProtToEnsEMBLIdentifiers());
 
         assertEquals(set("Q9DBG9", "P04637"), creator.getSourceIdentifierToReferenceIdentifiers().keySet());
+        // Only the accessions, to fetch ReferenceGeneProducts with: no identifiers that could be used without a
+        // species
+        for (Set<String> identifiers : creator.getSourceIdentifierToReferenceIdentifiers().values()) {
+            assertTrue(identifiers.isEmpty());
+        }
+        assertThrows(UnsupportedOperationException.class, () -> creator.getIdentifierValues("Q9DBG9"));
+    }
+
+    @Test
+    public void speciesWhoseAccessionsMatchNoReferenceGeneProductIsReported() {
+        SpeciesScopedUniProtReferenceCreator creator =
+            new SpeciesScopedUniProtReferenceCreator("EnsEMBLGene", speciesToUniProtToEnsEMBLIdentifiers());
+
+        // A mouse ReferenceGeneProduct matches; the fly one is under a name the BioMart map does not use, and no pig
+        // ReferenceGeneProduct was fetched
+        Set<String> speciesWithoutMatches = creator.logMatchesPerSpecies(Arrays.asList(
+            referenceGeneProduct("Q9DBG9", "Mus musculus"),
+            referenceGeneProduct("Q9DBG9", "Drosophila melanogaster (fruit fly)"),
+            referenceGeneProduct("P04637", "Homo sapiens")));
+
+        assertEquals(set("Drosophila melanogaster", "Sus scrofa"), speciesWithoutMatches);
     }
 
     @Test

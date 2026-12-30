@@ -55,12 +55,10 @@ public class EnsEMBLBioMartUniProtFileProcessorTest {
     }
 
     @Test
-    public void sourceToResourceIdentifiersCombinesSpeciesInsteadOfReplacingThem() throws IOException {
-        Map<String, Set<String>> result =
-            new EnsEMBLGeneFileProcessor(flyUniProt(), mouseUniProt()).getSourceToResourceIdentifiers();
-
-        assertEquals(set("ENSMUSG00000040158", "FBgn0035148"), result.get("Q9DBG9"));
-        assertEquals(set("FBgn0035148"), result.get("Q9W0P4"));
+    public void noMappingThatCombinesSpeciesIsOffered() throws IOException {
+        // A combined mapping would give the mouse accession the fly gene
+        assertThrows(UnsupportedOperationException.class,
+            () -> new EnsEMBLGeneFileProcessor(flyUniProt(), mouseUniProt()).getSourceToResourceIdentifiers());
     }
 
     @Test
@@ -90,6 +88,33 @@ public class EnsEMBLBioMartUniProtFileProcessorTest {
 
         assertThrows(IllegalArgumentException.class,
             () -> new EnsEMBLGeneFileProcessor(unknown).getSpeciesToUniProtToEnsEMBLIdentifiers());
+    }
+
+    @Test
+    public void lineWithTooFewColumnsIsRefusedNamingFileAndLine() throws IOException {
+        Path mouse = write("mmusculus_uniprot",
+            "ENSMUSG00000040158\tENSMUST00000040687\tENSMUSP00000047410\tQ9DBG9",
+            "ENSMUSG00000000001\tENSMUST00000000001\tENSMUSP00000000001");
+
+        IOException e = assertThrows(IOException.class,
+            () -> new EnsEMBLGeneFileProcessor(mouse).getSpeciesToUniProtToEnsEMBLIdentifiers());
+        assertTrue(e.getMessage().contains(mouse.toString()) && e.getMessage().contains("line 2"), e.getMessage());
+    }
+
+    @Test
+    public void emptyEnsEMBLIdentifierOrAccessionIsRefused() throws IOException {
+        Path noPeptide = write("mmusculus_uniprot",
+            "ENSMUSG00000040158\tENSMUST00000040687\t\tQ9DBG9");
+        // The gene column is there, so only the peptide processor reads the empty column
+        assertEquals(set("ENSMUSG00000040158"), new EnsEMBLGeneFileProcessor(noPeptide)
+            .getSpeciesToUniProtToEnsEMBLIdentifiers().get("Mus musculus").get("Q9DBG9"));
+        assertThrows(IOException.class,
+            () -> new EnsEMBLPeptideFileProcessor(noPeptide).getSpeciesToUniProtToEnsEMBLIdentifiers());
+
+        Path noAccession = write("rnorvegicus_uniprot",
+            "ENSRNOG00000000001\tENSRNOT00000000001\tENSRNOP00000000001\t ");
+        assertThrows(IOException.class,
+            () -> new EnsEMBLGeneFileProcessor(noAccession).getSpeciesToUniProtToEnsEMBLIdentifiers());
     }
 
     private Path write(String fileName, String... lines) throws IOException {

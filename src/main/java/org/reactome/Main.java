@@ -260,14 +260,20 @@ public class Main {
             );
         }
 
-        // The EnsEMBL creators take the mapping per species, so each ReferenceGeneProduct gets only its own
-        // species' Ensembl identifiers (#57)
-        Map<String, ?> sourceToResourceIdentifiers = fileProcessor instanceof EnsEMBLBioMartUniProtFileProcessor
-            ? ((EnsEMBLBioMartUniProtFileProcessor) fileProcessor).getSpeciesToUniProtToEnsEMBLIdentifiers()
-            : fileProcessor.getSourceToResourceIdentifiers();
-
         return (IdentifierCreator) Class.forName(resourceIdentifierCreator)
-            .getDeclaredConstructor(Map.class).newInstance(sourceToResourceIdentifiers);
+            .getDeclaredConstructor(Map.class).newInstance(getIdentifierCreatorMapping(fileProcessor));
+    }
+
+    /**
+     * @return The mapping a resource's creator is built with: for the EnsEMBL resources the mapping per species, so
+     * each ReferenceGeneProduct gets only its own species' Ensembl identifiers (#57); for the others the processor's
+     * source to resource identifiers
+     */
+    static Map<String, ?> getIdentifierCreatorMapping(FileProcessor fileProcessor) throws IOException {
+        if (fileProcessor instanceof EnsEMBLBioMartUniProtFileProcessor) {
+            return ((EnsEMBLBioMartUniProtFileProcessor) fileProcessor).getSpeciesToUniProtToEnsEMBLIdentifiers();
+        }
+        return fileProcessor.getSourceToResourceIdentifiers();
     }
 
     private String getResourceIdentifierCreatorName(String resourceName) {
