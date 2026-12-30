@@ -8,6 +8,14 @@ def utils = new Utilities()
 
 def jarFile = "target/graph-add-links-jar-with-dependencies.jar"
 
+// Where the setup stage puts the downloaded files. It must be the downloadDirectory in the 'Config'
+// credential file, relative to the workspace, as in Jenkinsfile-Downloads; the setup stage checks this.
+def addlinksFolder = "downloads"
+
+// The download job's listing of the files in its downloads folder, uploaded beside them
+// (Jenkinsfile-Downloads, "Create file listing" stage): one "<size> downloads/<path>" line per file.
+def downloadsListing = "files_and_sizes.txt"
+
 pipeline{
 	agent any
 
@@ -35,25 +43,47 @@ pipeline{
 			}
 		}
 
-		// Download from S3 the addlinks files that should have been created by the AddLinks-Downloads step.
+		// Copies from S3 the files the AddLinks-Download job uploaded into the workspace's "downloads" folder,
+		// the downloadDirectory the 'Config' file gives the jar, keeping only the files its last run listed:
+		// those in its own "downloads" folder when it made the listing.
+		// Runs before any graph backup, so a problem here changes nothing.
 		stage('Setup: Download AddLinks files from S3 bucket'){
 			steps{
 				script{
-					// A failed run leaves the downloads in /tmp (they are only deleted by the archive stage),
-					// and moving a fresh copy over them would fail.
-					if (resumeFromResource() && fileExists('/tmp/add-links-downloads')) {
-						echo "Resuming from ${resumeFromResource()}: reusing the downloads already in /tmp/add-links-downloads"
-						return
+					withCredentials([file(credentialsId: 'Config', variable: 'ConfigFile')]){
+						if (!configDownloadDirectoryIs(addlinksFolder)) {
+							error("The 'Config' credential must set downloadDirectory once, to ${addlinksFolder}, where this job puts the downloads")
+						}
 					}
 
 					def releaseVersion = utils.getReleaseVersion()
-					def downloadsArchive = "addlinks-downloads-v${releaseVersion}.tar"
-					sh "aws s3 --no-progress cp ${env.S3_RELEASE_DIRECTORY_URL}/${releaseVersion}/add_links/downloads/data/${downloadsArchive}.gz ."
-					sh "gunzip ${downloadsArchive}.gz"
-					sh "tar -xvf ${downloadsArchive}"
-					sh "mv tmp/add-links-downloads/ /tmp/"
-					sh "rmdir tmp"
-					sh "rm $downloadsArchive"
+					def s3Downloads = "${s3ReleaseDirectory()}/${releaseVersion}/add_links/downloads/data/"
+
+					// What is in S3, with sizes and dates, so the build log shows what this run inserts from.
+					sh "aws s3 ls --recursive ${s3Downloads}"
+
+					// Copied afresh on every run, a resumed one included, so a folder left by a failed run is
+					// never reused once the downloads have been fixed and uploaded again.
+					sh "rm -rf ${addlinksFolder} ${downloadsListing}"
+					def listingStatus = sh(script: "aws s3 --no-progress cp ${s3Downloads}${downloadsListing} ${downloadsListing}", returnStatus: true)
+					if (listingStatus != 0) {
+						error("No ${downloadsListing} in ${s3Downloads}: run AddLinks-Download for release ${releaseVersion} first")
+					}
+					sh "aws s3 --no-progress cp --recursive --exclude ${downloadsListing} ${s3Downloads} ${addlinksFolder}/"
+
+					// The upload to S3 never deletes a data file, so the folder can also hold files from earlier download runs
+					// of this release that the last run no longer had. Only the files the last run listed are kept,
+					// and each must be there with its listed size. Sizes do not prove a file's content: the download
+					// job removes the old listing before uploading and the new one after all the files, so a
+					// listing in S3 means its upload finished, unless this run copied it before that removal.
+					// A file the download job's own "downloads" folder kept from an earlier, failed build is listed,
+					// and so inserted, like any other.
+					def matched = downloadsMatchListing(addlinksFolder, downloadsListing)
+					sh "rm -f ${downloadsListing}"
+					if (!matched) {
+						error("The downloads in ${s3Downloads} do not match ${downloadsListing}: see the lines above. " +
+							"Run AddLinks-Download for release ${releaseVersion} again")
+					}
 				}
 			}
 		}
@@ -191,7 +221,6 @@ pipeline{
 		stage('Post: Archive Outputs'){
 			steps{
 				script{
-					def addlinksFolder = "/tmp/add-links-downloads/"
 					def dataFiles = []
 					def logFiles = ["reports"]
 					def foldersToDelete = ["reports/", "$addlinksFolder"]
@@ -267,4 +296,89 @@ def waitForNeo4j() {
 			}
 		}
 	}
+}
+
+// Checks the copied downloads against the download job's listing: every listed file must be in the folder
+// with its listed size, and any file not listed is deleted, as it is left over from an earlier download run.
+// Prints each problem and each deleted file. Returns false if any listed file is missing or differs, or if
+// the listing names no files.
+def downloadsMatchListing(folder, listing) {
+	def status
+	withEnv(["ADDLINKS_FOLDER=${folder}", "ADDLINKS_LISTING=${listing}"]) {
+		status = sh(returnStatus: true, script: '''
+			set +x
+			set -eu
+			cr=$(printf '\\r')
+			expected=$(mktemp)
+			trap 'rm -f "$expected"' EXIT
+			problems=0
+			count=0
+			while IFS= read -r line || [ -n "$line" ]; do
+				[ -n "$line" ] || continue
+				case "$line" in
+					*"$cr"*) echo "Line ends in a carriage return in $ADDLINKS_LISTING: $line"; problems=1; continue ;;
+				esac
+				size=${line%% *}
+				path=${line#* }
+				case "$size" in
+					''|*[!0-9]*) echo "Not a '<size> downloads/<path>' line in $ADDLINKS_LISTING: $line"; problems=1; continue ;;
+				esac
+				case "$path" in
+					downloads/*) ;;
+					*) echo "Not under downloads/ in $ADDLINKS_LISTING: $path"; problems=1; continue ;;
+				esac
+				file="$ADDLINKS_FOLDER/${path#downloads/}"
+				printf '%s\\n' "$file" >> "$expected"
+				count=$((count + 1))
+				if [ ! -f "$file" ]; then
+					echo "Listed in $ADDLINKS_LISTING but not in S3: $file"
+					problems=1
+				else
+					actual=$(stat --printf=%s "$file")
+					if [ "$actual" != "$size" ]; then
+						echo "Size differs from $ADDLINKS_LISTING: $file is $actual bytes, listed as $size"
+						problems=1
+					fi
+				fi
+			done < "$ADDLINKS_LISTING"
+			if [ "$count" -eq 0 ]; then
+				echo "$ADDLINKS_LISTING lists no files"
+				problems=1
+			fi
+			find "$ADDLINKS_FOLDER" -type f | while IFS= read -r file; do
+				if ! grep -qxF -- "$file" "$expected"; then
+					echo "Not in $ADDLINKS_LISTING, so left over from an earlier download run; deleted: $file"
+					rm -f -- "$file"
+				fi
+			done
+			exit "$problems"
+		''')
+	}
+	return status == 0
+}
+
+// The S3 folder of all releases, shared with Jenkinsfile-Downloads, which uploads what this job reads.
+// Anything but an s3:// address fails the build, as in Jenkinsfile-Downloads. A trailing "/" is dropped.
+def s3ReleaseDirectory() {
+	def directory = env.S3_RELEASE_DIRECTORY_URL
+	if (!directory?.startsWith("s3://")) {
+		error("S3_RELEASE_DIRECTORY_URL must be an s3:// address, not '${directory}'")
+	}
+	return directory.replaceAll('/+$', '')
+}
+
+// Whether the config file in $ConfigFile (inside withCredentials) sets downloadDirectory exactly once, to the
+// given folder, with or without a trailing "/". Java's Properties keeps trailing spaces in a value and takes
+// the last of repeated keys, so neither is accepted. Prints nothing from the file.
+def configDownloadDirectoryIs(folder) {
+	def status
+	withEnv(["ADDLINKS_FOLDER=${folder}"]) {
+		status = sh(returnStatus: true, script: '''
+			set +x
+			definitions=$(tr -d '\\r' < "$ConfigFile" | grep -Ec '^[[:space:]]*downloadDirectory([[:space:]]|[=:])' || true)
+			[ "$definitions" = 1 ] || exit 1
+			tr -d '\\r' < "$ConfigFile" | grep -Eq "^[[:space:]]*downloadDirectory[[:space:]]*[=:][[:space:]]*$ADDLINKS_FOLDER/?\\$"
+		''')
+	}
+	return status == 0
 }
