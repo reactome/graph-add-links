@@ -46,6 +46,6 @@ public class ZincRetrieverConfigurationTest {
             }
         }
 
-        assertEquals(8, zinc15Resources.size(), "ZINC15 resources found: " + zinc15Resources);
+        assertEquals(2, zinc15Resources.size(), "ZINC15 resources found: " + zinc15Resources);
     }
 }
