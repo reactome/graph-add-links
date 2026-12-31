@@ -5,6 +5,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -13,6 +15,7 @@ import java.util.Collections;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.reactome.utils.TestArchives.gzip;
 import static org.reactome.utils.TestArchives.zip;
 
@@ -208,6 +211,49 @@ public class FileUtilsTest {
 
         assertFalse(e.getMessage().contains("\n"), e.getMessage());
         assertTrue(e.getMessage().contains("x\\u000aFORGED LOG LINE"), e.getMessage());
+    }
+
+    @Test
+    public void unzipFileRefusesAnExpectedNameThatIsAFolder() throws IOException {
+        Path archive = zip(tempDir.resolve("a.zip"), "data/", "");
+
+        assertThrows(IllegalArgumentException.class, () -> FileUtils.unzipFile(archive, "data/"));
+        assertFalse(Files.exists(tempDir.resolve("data")));
+    }
+
+    @Test
+    public void unzipFileLeavesNoPartialFileWhenTheMoveIntoPlaceFails() throws IOException {
+        Files.createDirectories(tempDir.resolve("data.tsv/inside"));
+        Path archive = zip(tempDir.resolve("a.zip"), "data.tsv", "x");
+
+        assertThrows(IOException.class, () -> FileUtils.unzipFile(archive, "data.tsv"));
+
+        assertTrue(Files.isDirectory(tempDir.resolve("data.tsv/inside")));
+        assertNoPartialFiles(tempDir);
+    }
+
+    @Test
+    public void temporaryFilesGetTheSamePermissionsAsOtherNewFiles() throws IOException {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+        Path reference = Files.createFile(tempDir.resolve("reference"));
+
+        Path temporaryFile = FileUtils.createTemporaryFileFor(tempDir.resolve("data.tsv"));
+
+        assertEquals(tempDir.toAbsolutePath(), temporaryFile.getParent());
+        assertTrue(temporaryFile.getFileName().toString().matches("\\.data\\.tsv\\.[0-9a-f]{8}\\.part"),
+            temporaryFile.getFileName().toString());
+        assertEquals(Files.getPosixFilePermissions(reference), Files.getPosixFilePermissions(temporaryFile));
+    }
+
+    @Test
+    public void deleteAfterFailureKeepsTheOriginalFailureAndAddsTheDeleteFailure() throws IOException {
+        Path undeletable = Files.createDirectories(tempDir.resolve("not-empty/inside")).getParent();
+        IOException failure = new IOException("why the work failed");
+
+        FileUtils.deleteAfterFailure(undeletable, failure);
+
+        assertEquals(1, failure.getSuppressed().length);
+        assertTrue(failure.getSuppressed()[0] instanceof DirectoryNotEmptyException, failure.getSuppressed()[0].toString());
     }
 
     @Test

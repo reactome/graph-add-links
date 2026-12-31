@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
 import static org.reactome.utils.FileUtils.createTemporaryFileFor;
+import static org.reactome.utils.FileUtils.deleteAfterFailure;
 
 /**
  * Helpers for transforming downloaded XML.
@@ -67,8 +68,9 @@ public class XMLUtils {
                 transformer.transform(new StreamSource(xmlFile.toFile()), new StreamResult(output));
             }
             Files.move(temporaryFile, outputFile, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temporaryFile);
+        } catch (Throwable failure) {
+            deleteAfterFailure(temporaryFile, failure);
+            throw failure;
         }
     }
 }

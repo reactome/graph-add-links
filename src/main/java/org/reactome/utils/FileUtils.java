@@ -6,9 +6,11 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.io.*;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
@@ -20,20 +22,28 @@ import java.util.zip.ZipInputStream;
  *         Created 11/20/2023
  */
 public class FileUtils {
+    private static final SecureRandom RANDOM = new SecureRandom();
     private static final Logger logger = LogManager.getLogger();
 
     /**
      * Extracts one expected file from a zip archive into the folder holding the archive. Other entries are skipped,
      * not written: the download folder is shared by every resource, so writing them could replace another
-     * resource's files. The file is written under a temporary name and moved into place only once the whole archive
-     * has been read without error, so a failed extraction leaves any earlier extract as it was and no partial file.
+     * resource's files. The file is written under a temporary name and moved into place only once the expected entry
+     * has been read whole (its CRC checked) and every later entry header has been read without error, so a failed
+     * extraction leaves any earlier extract as it was and no partial file. The zip's central directory is not read:
+     * an archive cut off after the expected entry's data, but before its next entry, is accepted, since the
+     * expected file in it is complete.
      *
      * @return the path of the extracted file
      * @throws IOException if the file is not a zip archive or holds no entry, if it has no entry named
      * expectedEntryName or more than one, or if expectedEntryName would put the file outside the archive's folder
      * or onto the archive itself
+     * @throws IllegalArgumentException if expectedEntryName names a folder (ends in "/" or "\\")
      */
     public static Path unzipFile(Path zipFilePath, String expectedEntryName) throws IOException {
+        if (expectedEntryName.endsWith("/") || expectedEntryName.endsWith("\\")) {
+            throw new IllegalArgumentException("Expected entry '" + expectedEntryName + "' names a folder, not a file");
+        }
         Path folder = zipFilePath.toAbsolutePath().getParent().normalize();
         Path target = folder.resolve(expectedEntryName).normalize();
         if (!target.startsWith(folder) || target.equals(folder)) {
@@ -66,10 +76,9 @@ public class FileUtils {
             }
             checkExpectedEntryFound(temporaryFile != null, zipFilePath, expectedEntryName, otherEntryNames);
             Files.move(temporaryFile, target, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            if (temporaryFile != null) {
-                Files.deleteIfExists(temporaryFile);
-            }
+        } catch (Throwable failure) {
+            deleteAfterFailure(temporaryFile, failure);
+            throw failure;
         }
 
         if (!otherEntryNames.isEmpty()) {
@@ -92,12 +101,38 @@ public class FileUtils {
     }
 
     /**
-     * @return a new empty file in the target's folder, named after the target, for writing the target's content
-     * before moving it into place
+     * @return a new empty file in the target's folder, named after the target (".name.xxxxxxxx.part"), for writing
+     * the target's content before moving it into place. Unlike Files.createTempFile, which makes a file only its
+     * owner can read, the file gets the same permissions as any other new file (the umask's), and so does the target
+     * once moved into place.
      */
     public static Path createTemporaryFileFor(Path target) throws IOException {
         Path absoluteTarget = target.toAbsolutePath();
-        return Files.createTempFile(absoluteTarget.getParent(), "." + absoluteTarget.getFileName() + ".", ".part");
+        while (true) {
+            String suffix = String.format("%08x", RANDOM.nextInt());
+            Path temporaryFile =
+                absoluteTarget.resolveSibling("." + absoluteTarget.getFileName() + "." + suffix + ".part");
+            try {
+                return Files.createFile(temporaryFile);
+            } catch (FileAlreadyExistsException e) {
+                // Another file has that name: try another suffix.
+            }
+        }
+    }
+
+    /**
+     * Deletes a temporary file after a failure. A failure to delete it is added to the original failure as
+     * suppressed, so it does not hide why the work failed.
+     */
+    public static void deleteAfterFailure(Path temporaryFile, Throwable failure) {
+        if (temporaryFile == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(temporaryFile);
+        } catch (IOException deleteFailure) {
+            failure.addSuppressed(deleteFailure);
+        }
     }
 
     /** @return the name with control characters escaped, so a name from a downloaded archive can't forge log lines */
@@ -135,8 +170,9 @@ public class FileUtils {
                 Files.copy(gzipInputStream, temporaryFile, StandardCopyOption.REPLACE_EXISTING);
             }
             Files.move(temporaryFile, outputPath, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temporaryFile);
+        } catch (Throwable failure) {
+            deleteAfterFailure(temporaryFile, failure);
+            throw failure;
         }
         return outputPath;
     }
