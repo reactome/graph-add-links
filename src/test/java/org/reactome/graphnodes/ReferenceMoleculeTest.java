@@ -84,6 +84,44 @@ public class ReferenceMoleculeTest {
     }
 
     @Test
+    public void queryIsFilteredToTheIdentifiersNotYetCached() {
+        Session session = sessionReturning(row(1L, "15377"), row(3L, "16236"));
+        try (MockedStatic<ReactomeGraphDatabase> ignored = mockSession(session)) {
+            fetchReferenceMoleculesForChEBIIdentifiers(identifiers("15377"));
+            fetchReferenceMoleculesForChEBIIdentifiers(identifiers("15377", "CHEBI:16236"));
+
+            ArgumentCaptor<String> queries = ArgumentCaptor.forClass(String.class);
+            verify(session, times(2)).run(queries.capture());
+            assertThat(queries.getAllValues().get(0), containsString("rm.identifier IN [\"15377\"]"));
+            assertThat(queries.getAllValues().get(1), containsString("rm.identifier IN [\"16236\"]"));
+        }
+    }
+
+    @Test
+    public void sameNodeReturnedTwiceIsKeptOnce() {
+        Session session = sessionReturning(row(1L, "15377"), row(1L, "15377"));
+        try (MockedStatic<ReactomeGraphDatabase> ignored = mockSession(session)) {
+            Map<String, ReferenceMolecule> referenceMolecules =
+                fetchReferenceMoleculesForChEBIIdentifiers(identifiers("15377"));
+
+            assertThat(referenceMolecules.keySet(), contains("15377"));
+            assertThat(referenceMolecules.get("15377").getDbId(), is(1L));
+        }
+    }
+
+    @Test
+    public void queryReturnsDistinctRows() {
+        Session session = sessionReturning(row(1L, "15377"));
+        try (MockedStatic<ReactomeGraphDatabase> ignored = mockSession(session)) {
+            fetchReferenceMoleculesForChEBIIdentifiers(identifiers("15377"));
+
+            ArgumentCaptor<String> query = ArgumentCaptor.forClass(String.class);
+            verify(session).run(query.capture());
+            assertThat(query.getValue(), containsString("RETURN DISTINCT rm.dbId"));
+        }
+    }
+
+    @Test
     public void twoNodesSharingAnIdentifierFailWithAClearMessage() {
         Session session = sessionReturning(row(1L, "15377"), row(2L, "15377"));
         try (MockedStatic<ReactomeGraphDatabase> ignored = mockSession(session)) {

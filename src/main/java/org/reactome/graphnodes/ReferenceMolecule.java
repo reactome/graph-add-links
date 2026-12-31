@@ -89,6 +89,7 @@ public class ReferenceMolecule extends IdentifierNode {
     /**
      * Queries the ReferenceMolecules with the given (unprefixed) ChEBI identifiers. With no identifiers there is
      * nothing to look up, so no query is run: an unfiltered query would return every ReferenceMolecule.
+     * The same node returned more than once is kept once.
      *
      * @throws IllegalStateException if two different ReferenceMolecules in the graph share an identifier
      */
@@ -110,6 +111,9 @@ public class ReferenceMolecule extends IdentifierNode {
                 ReferenceMolecule::getIdentifier,
                 rm -> rm,
                 (rm1, rm2) -> {
+                    if (rm1.getDbId() == rm2.getDbId()) {
+                        return rm1;
+                    }
                     throw new IllegalStateException(String.format(
                         "Two ReferenceMolecules share the identifier %s: dbIds %d and %d",
                         rm1.getIdentifier(), rm1.getDbId(), rm2.getDbId()
@@ -122,7 +126,7 @@ public class ReferenceMolecule extends IdentifierNode {
     private static String getReferenceMoleculeDataQuery(Set<String> chebiIdentifiers) {
         return "MATCH (rm:ReferenceMolecule) " +
             getFilterStatementForChEBIIdentifiers(chebiIdentifiers) +
-            " RETURN rm.dbId as dbId, rm.identifier as identifier";
+            " RETURN DISTINCT rm.dbId as dbId, rm.identifier as identifier";
     }
 
     private static String getFilterStatementForChEBIIdentifiers(Collection<String> chebiIdentifiers) {

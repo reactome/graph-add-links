@@ -53,6 +53,7 @@ public class ReferenceTherapeutic extends IdentifierNode {
     /**
      * Queries the ReferenceTherapeutics with the given identifiers. With no identifiers there is nothing to look up,
      * so no query is run: an unfiltered query would return every Guide to Pharmacology ReferenceTherapeutic.
+     * The same node returned more than once (as the match through its referenceDatabase could) is kept once.
      *
      * @throws IllegalStateException if two different ReferenceTherapeutics in the graph share an identifier
      */
@@ -76,6 +77,9 @@ public class ReferenceTherapeutic extends IdentifierNode {
                 ReferenceTherapeutic::getIdentifier,
                 rt -> rt,
                 (rt1, rt2) -> {
+                    if (rt1.getDbId() == rt2.getDbId()) {
+                        return rt1;
+                    }
                     throw new IllegalStateException(String.format(
                         "Two Guide to Pharmacology ReferenceTherapeutics share the identifier %s: dbIds %d and %d",
                         rt1.getIdentifier(), rt1.getDbId(), rt2.getDbId()
@@ -89,7 +93,7 @@ public class ReferenceTherapeutic extends IdentifierNode {
         return "MATCH (rt:ReferenceTherapeutic)-[:referenceDatabase]-(rd:ReferenceDatabase) " +
             "WHERE rd.displayName = 'Guide to Pharmacology - Ligands' " +
             getFilterStatementForGuideToPharmacologyIdentifiers(guideToPharmacologyIdentifiers) +
-            " RETURN rt.dbId as dbId, rt.identifier as identifier";
+            " RETURN DISTINCT rt.dbId as dbId, rt.identifier as identifier";
     }
 
     private static String getFilterStatementForGuideToPharmacologyIdentifiers(

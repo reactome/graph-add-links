@@ -77,6 +77,30 @@ public class ReferenceTherapeuticTest {
     }
 
     @Test
+    public void sameNodeReturnedTwiceIsKeptOnce() {
+        Session session = sessionReturning(row(1L, "100"), row(1L, "100"));
+        try (MockedStatic<ReactomeGraphDatabase> ignored = mockSession(session)) {
+            Map<String, ReferenceTherapeutic> referenceTherapeutics =
+                fetchReferenceTherapeuticForGuideToPharmacologyIdentifiers(identifiers("100"));
+
+            assertThat(referenceTherapeutics.keySet(), contains("100"));
+            assertThat(referenceTherapeutics.get("100").getDbId(), is(1L));
+        }
+    }
+
+    @Test
+    public void queryReturnsDistinctRows() {
+        Session session = sessionReturning(row(1L, "100"));
+        try (MockedStatic<ReactomeGraphDatabase> ignored = mockSession(session)) {
+            fetchReferenceTherapeuticForGuideToPharmacologyIdentifiers(identifiers("100"));
+
+            ArgumentCaptor<String> query = ArgumentCaptor.forClass(String.class);
+            verify(session).run(query.capture());
+            assertThat(query.getValue(), containsString("RETURN DISTINCT rt.dbId"));
+        }
+    }
+
+    @Test
     public void twoNodesSharingAnIdentifierFailWithAClearMessage() {
         Session session = sessionReturning(row(1L, "100"), row(2L, "100"));
         try (MockedStatic<ReactomeGraphDatabase> ignored = mockSession(session)) {
