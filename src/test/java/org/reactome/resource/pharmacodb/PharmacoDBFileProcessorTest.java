@@ -14,6 +14,8 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class PharmacoDBFileProcessorTest {
     private static final String GTOPDB_VERSION_LINE = "\"# GtoPdb Version: 2026.4 - published: 2026-10-01\"\n";
@@ -91,13 +93,92 @@ public class PharmacoDBFileProcessorTest {
         assertEquals(expected, result);
     }
 
+    @Test
+    public void theGtoPdbFileKeepsOnlyLigandsWithANumericCID() throws IOException {
+        // Each file is checked on its own: in the joined result, either side's check hides the other's absence.
+        Map<String, String> ligandToCID = processor(
+            GTOPDB_VERSION_LINE + GTOPDB_HEADER +
+                ligand("1", "176871") +
+                ligand("2", "") +
+                ligand("3", "NA") +
+                ligand("5", " ") +
+                ligand("6", "176871.0"),
+            PHARMACODB_HEADER
+        ).processGuideToPharmacologyFile();
+
+        Map<String, String> expected = new HashMap<>();
+        expected.put("1", "176871");
+        assertEquals(expected, ligandToCID);
+    }
+
+    @Test
+    public void thePharmacoDBFileKeepsOnlyPresentCompoundsWithANumericCID() throws IOException {
+        Map<String, Set<String>> cidToCompounds = processor(
+            GTOPDB_VERSION_LINE + GTOPDB_HEADER,
+            PHARMACODB_HEADER +
+                compound("Erlotinib", "176871", "PDBC00001", "Present") +
+                compound("No CID empty", "", "PDBC00009", "Present") +
+                compound("No CID NA", "NA", "PDBC00010", "Present") +
+                compound("No CID blank", " ", "PDBC00011", "Present") +
+                compound("Numeric export", "999.0", "PDBC00012", "Present")
+        ).processPharmacoDBFile();
+
+        Map<String, Set<String>> expected = new HashMap<>();
+        expected.put("176871", set("PDBC00001"));
+        assertEquals(expected, cidToCompounds);
+    }
+
+    @Test
+    public void aPresentCompoundWhoseIdIsNotAPharmacoDBIdIsNotLinked() throws IOException {
+        Map<String, Set<String>> result = process(
+            GTOPDB_VERSION_LINE + GTOPDB_HEADER +
+                ligand("1", "176871"),
+            PHARMACODB_HEADER +
+                compound("Erlotinib", "176871", "PDBC00001", "Present") +
+                compound("Erlotinib copy", "176871", "NA", "Present") +
+                compound("Erlotinib other", "176871", "XYZ123", "Present")
+        );
+
+        Map<String, Set<String>> expected = new HashMap<>();
+        expected.put("1", set("PDBC00001"));
+        assertEquals(expected, result);
+    }
+
+    @Test
+    public void failsWhenNoLigandIsLinked() {
+        // A changed CID format, here R's numeric export, matches nothing: the resource fails rather than
+        // inserting nothing.
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> process(
+            GTOPDB_VERSION_LINE + GTOPDB_HEADER +
+                ligand("1", "176871"),
+            PHARMACODB_HEADER +
+                compound("Erlotinib", "176871.0", "PDBC00001", "Present")
+        ));
+        assertTrue(e.getMessage().contains("matched"), e.getMessage());
+    }
+
+    @Test
+    public void failsWhenThePharmacoDBFileLacksAColumn() {
+        // For example a one-line error body saved in place of the file: a header with no records.
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> process(
+            GTOPDB_VERSION_LINE + GTOPDB_HEADER +
+                ligand("1", "176871"),
+            "404: Not Found\n"
+        ));
+        assertTrue(e.getMessage().contains("PharmacoDB.status"), e.getMessage());
+    }
+
     private Map<String, Set<String>> process(String gtoPdbContent, String pharmacoDBContent) throws IOException {
+        return processor(gtoPdbContent, pharmacoDBContent).getSourceToResourceIdentifiers();
+    }
+
+    private PharmacoDBFileProcessor processor(String gtoPdbContent, String pharmacoDBContent) throws IOException {
         Path gtoPdbFile = tempDir.resolve("gtp-ligands.csv");
         Path pharmacoDBFile = tempDir.resolve("pharmacodb_drugs_with_ids.csv");
         Files.write(gtoPdbFile, gtoPdbContent.getBytes(StandardCharsets.UTF_8));
         Files.write(pharmacoDBFile, pharmacoDBContent.getBytes(StandardCharsets.UTF_8));
 
-        return new PharmacoDBFileProcessor(gtoPdbFile, pharmacoDBFile).getSourceToResourceIdentifiers();
+        return new PharmacoDBFileProcessor(gtoPdbFile, pharmacoDBFile);
     }
 
     private static String ligand(String ligandId, String pubChemId) {
