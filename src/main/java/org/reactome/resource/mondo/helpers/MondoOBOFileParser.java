@@ -29,8 +29,9 @@ import java.util.stream.Collectors;
  * The file must start with an OBO header holding {@code format-version:} and
  * {@code ontology: mondo}, before its first block; otherwise (an empty file, an HTML page,
  * another ontology) it is refused with an {@link IllegalStateException}. So is a file that is
- * not UTF-8, and one with [Term] blocks but no other block after the last of them: mondo.obo
- * puts its [Typedef] blocks after all its terms, so such a file was cut off among its terms.
+ * not UTF-8, one with a block header missing its closing ']', and one with [Term] blocks but no
+ * [Typedef] or [Instance] block after the last of them: mondo.obo puts its [Typedef] blocks
+ * after all its terms, so such a file was most likely cut off among its terms.
  *
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  * Created 7/25/2025
@@ -38,6 +39,7 @@ import java.util.stream.Collectors;
 public class MondoOBOFileParser {
 	private static final String MONDO_PREFIX = "MONDO:";
 	private static final String BYTE_ORDER_MARK = "\uFEFF";
+	private static final Set<String> BLOCKS_AFTER_TERMS = new HashSet<>(Arrays.asList("[Typedef]", "[Instance]"));
 	private static final Pattern MONDO_ID = Pattern.compile("MONDO:\\d{7}");
 
 	private Path filePath;
@@ -86,9 +88,11 @@ public class MondoOBOFileParser {
 					}
 					addIfCurrentMondoTerm(terms, currentTerm);
 					// Lines of a block other than [Term] (e.g. [Typedef]) belong to no term.
-					boolean isTermBlock = blockName(line).equals("[Term]");
+					String blockName = blockName(line);
+					boolean isTermBlock = blockName.equals("[Term]");
 					hasTermBlock |= isTermBlock;
-					hasBlockAfterLastTerm = !isTermBlock;
+					// Only a whole, known block shows the terms before it are complete.
+					hasBlockAfterLastTerm = !isTermBlock && BLOCKS_AFTER_TERMS.contains(blockName);
 					currentTerm = isTermBlock ? new MondoTerm() : null;
 				} else if (currentTerm != null) {
 					parseTermLine(currentTerm, line);
@@ -121,9 +125,13 @@ public class MondoOBOFileParser {
 	/**
 	 * @return The header up to its closing bracket, e.g. "[Term]" for "[Term] ! a comment"
 	 */
-	private static String blockName(String header) {
+	private String blockName(String header) {
 		int end = header.indexOf(']');
-		return end >= 0 ? header.substring(0, end + 1) : header;
+		if (end < 0) {
+			throw new IllegalStateException("The Mondo file " + getFilePath() + " looks cut off or malformed: " +
+				"a block header has no closing ']'");
+		}
+		return header.substring(0, end + 1);
 	}
 
 	private static void addIfCurrentMondoTerm(List<MondoTerm> terms, MondoTerm term) {

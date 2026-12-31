@@ -336,6 +336,29 @@ public class MondoFileProcessorTest {
     }
 
     @Test
+    public void refusesAFileCutOffInsideABlockHeader() throws IOException {
+        String terms = term("MONDO:0000030", "a disease", "xref: DOID:4 {source=\"MONDO:equivalentTo\"}");
+        for (String cut : Arrays.asList("[", "[T", "[Ter", "[Term", "[Typedef")) {
+            assertRefused(writeRaw(HEADER + "\n" + terms + "\n" + cut), "cut off");
+        }
+    }
+
+    @Test
+    public void anUnknownBlockAfterTheLastTermDoesNotShowTheFileIsWhole() throws IOException {
+        String terms = term("MONDO:0000031", "a disease", "xref: DOID:4 {source=\"MONDO:equivalentTo\"}");
+        assertRefused(writeRaw(HEADER + "\n" + terms + "\n[Foo]\nid: x\n"), "cut off");
+    }
+
+    @Test
+    public void anInstanceAfterTheLastTermShowsTheFileIsWhole() throws IOException {
+        Path file = writeRaw(HEADER + "\n" + control() + "\n[Instance]\nid: x\n");
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set(CONTROL_DOID), result.keySet());
+    }
+
+    @Test
     public void readsAFileCutOffAmongItsTypedefs() throws IOException {
         Path file = writeRaw(HEADER + "\n" + control() + "\n" + TYPEDEF + "\n[Typedef]\nid: BFO:00");
 
