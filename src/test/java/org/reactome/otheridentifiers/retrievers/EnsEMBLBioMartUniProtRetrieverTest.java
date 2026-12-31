@@ -2,6 +2,8 @@ package org.reactome.otheridentifiers.retrievers;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.reactome.DownloadInfo;
 import org.reactome.retrievers.TestDownloadables;
 
@@ -60,6 +62,60 @@ public class EnsEMBLBioMartUniProtRetrieverTest {
 
         assertThrows(IOException.class, () -> getRetriever(rowsBySearchTerm, new ArrayList<>()).downloadFile());
 
+        assertEquals(Collections.singletonList("ENSG0\tENST0\tENSP0\tP00000"), Files.readAllLines(getLocalFilePath()));
+        try (Stream<Path> files = Files.list(getLocalFilePath().getParent())) {
+            List<Path> temporaryFiles = files.filter(path -> path.toString().endsWith(".part"))
+                .collect(Collectors.toList());
+            assertTrue(temporaryFiles.isEmpty(), temporaryFiles.toString());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "ENSG1\tENST1\tENSP1\tP00001\t",
+        "ENSG1\tENST1\tENSP1\tP00001\textra",
+        "ENSG1\tENST1\tENSP1\t ",
+        "   \tENST1\tENSP1\tP00001",
+        "ENSG1\t   \tENSP1\tP00001",
+        "ENSG1\tENST1\t   \tP00001",
+        "\tENST1\tENSP1\tP00001",
+        "ENSG1\t\tENSP1\tP00001",
+        "ENSG1\tENST1\t\tP00001",
+        "ENSG1\tENST1\tP00001"
+    })
+    public void invalidRowLeavesTheExistingFileUntouched(String invalidRow) throws IOException {
+        Files.createDirectories(getLocalFilePath().getParent());
+        Files.write(getLocalFilePath(), Collections.singletonList("ENSG0\tENST0\tENSP0\tP00000"));
+        Map<String, List<String>> rowsBySearchTerm = new LinkedHashMap<>();
+        rowsBySearchTerm.put("uniprotswissprot", Collections.singletonList(invalidRow));
+        rowsBySearchTerm.put("uniprotsptrembl", Collections.singletonList("ENSG2\tENST2\tENSP2\tP00002"));
+
+        IOException e = assertThrows(IOException.class,
+            () -> getRetriever(rowsBySearchTerm, new ArrayList<>()).downloadFile());
+
+        assertTrue(e.getMessage().contains("uniprotswissprot"), e.getMessage());
+        assertEquals(Collections.singletonList("ENSG0\tENST0\tENSP0\tP00000"), Files.readAllLines(getLocalFilePath()));
+        try (Stream<Path> files = Files.list(getLocalFilePath().getParent())) {
+            List<Path> temporaryFiles = files.filter(path -> path.toString().endsWith(".part"))
+                .collect(Collectors.toList());
+            assertTrue(temporaryFiles.isEmpty(), temporaryFiles.toString());
+        }
+    }
+
+    @Test
+    public void malformedSecondQueryLeavesTheExistingFileUntouched() throws IOException {
+        Files.createDirectories(getLocalFilePath().getParent());
+        Files.write(getLocalFilePath(), Collections.singletonList("ENSG0\tENST0\tENSP0\tP00000"));
+        Map<String, List<String>> rowsBySearchTerm = new LinkedHashMap<>();
+        rowsBySearchTerm.put("uniprotswissprot", Collections.singletonList("ENSG1\tENST1\tENSP1\tP00001"));
+        rowsBySearchTerm.put("uniprotsptrembl", Collections.singletonList("ENSG2\tENST2\tENSP2\tP00002\t"));
+        List<String> queriedSearchTerms = new ArrayList<>();
+
+        IOException e = assertThrows(IOException.class,
+            () -> getRetriever(rowsBySearchTerm, queriedSearchTerms).downloadFile());
+
+        assertEquals(Arrays.asList("uniprotswissprot", "uniprotsptrembl"), queriedSearchTerms);
+        assertTrue(e.getMessage().contains("uniprotsptrembl"), e.getMessage());
         assertEquals(Collections.singletonList("ENSG0\tENST0\tENSP0\tP00000"), Files.readAllLines(getLocalFilePath()));
         try (Stream<Path> files = Files.list(getLocalFilePath().getParent())) {
             List<Path> temporaryFiles = files.filter(path -> path.toString().endsWith(".part"))

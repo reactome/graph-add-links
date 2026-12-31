@@ -21,8 +21,6 @@ import java.util.*;
  */
 public abstract class EnsEMBLBioMartUniProtFileProcessor implements FileProcessor {
     private static final int UNIPROT_IDENTIFIER_INDEX = 3;
-    // The BioMart query asks for exactly gene, transcript, peptide and the UniProt accession (header="0")
-    private static final int COLUMN_COUNT = 4;
 
     private final Path[] uniProtFilePaths;
     private Map<String, Map<String, Set<String>>> speciesToUniProtToEnsEMBLIdentifiers;
@@ -94,18 +92,16 @@ public abstract class EnsEMBLBioMartUniProtFileProcessor implements FileProcesso
             int lineNumber = 0;
             while ((fileLine = reader.readLine()) != null) {
                 lineNumber++;
-                String[] columns = fileLine.split("\t", -1);
-                if (columns.length != COLUMN_COUNT) {
-                    throw new IOException(describeBadLine(uniProtFilePath, lineNumber,
-                        "has " + columns.length + " columns, expected " + COLUMN_COUNT));
+                String[] columns;
+                try {
+                    columns = EnsEMBLBioMartUtils.validateUniProtRow(
+                        fileLine, getEnsEMBLIdentifierIndex()
+                    );
+                } catch (IllegalArgumentException e) {
+                    throw new IOException(describeBadLine(uniProtFilePath, lineNumber, e.getMessage()), e);
                 }
                 String uniProtIdentifier = columns[UNIPROT_IDENTIFIER_INDEX].trim();
                 String ensEMBLIdentifier = columns[getEnsEMBLIdentifierIndex()].trim();
-                if (uniProtIdentifier.isEmpty() || ensEMBLIdentifier.isEmpty()) {
-                    throw new IOException(describeBadLine(uniProtFilePath, lineNumber,
-                        "has an empty UniProt accession (column " + (UNIPROT_IDENTIFIER_INDEX + 1) + ") or " +
-                        "Ensembl identifier (column " + (getEnsEMBLIdentifierIndex() + 1) + ")"));
-                }
                 uniProtToEnsEMBLIdentifiers.computeIfAbsent(uniProtIdentifier, k -> new HashSet<>())
                     .add(ensEMBLIdentifier);
             }

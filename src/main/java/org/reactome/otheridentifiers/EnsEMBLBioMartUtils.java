@@ -315,6 +315,44 @@ public class EnsEMBLBioMartUtils {
         return lineColumns.size() > identifierColumnIndex && !lineColumns.get(identifierColumnIndex).isEmpty();
     }
 
+    private static final int UNIPROT_ROW_COLUMN_COUNT = 4;
+    private static final int UNIPROT_ACCESSION_COLUMN_INDEX = 3;
+
+    /**
+     * Checks one row of a BioMart UniProt response or file. A row has exactly four columns: gene, transcript,
+     * peptide and UniProt accession. The accession and each given Ensembl identifier column must be non-empty after
+     * trimming.
+     *
+     * The downloader requires all three Ensembl identifiers, while each processor requires its own identifier. Every
+     * row accepted by the downloader therefore satisfies all three processors' row validation rules.
+     *
+     * @param line BioMart row without the completion stamp
+     * @param ensEMBLIdentifierIndices columns that must contain an Ensembl identifier (0 gene, 1 transcript, 2 peptide)
+     * @return the row's columns
+     * @throws IllegalArgumentException if the row has a different number of columns or an empty required value
+     */
+    public static String[] validateUniProtRow(String line, int... ensEMBLIdentifierIndices) {
+        String[] columns = line.split("\t", -1);
+        if (columns.length != UNIPROT_ROW_COLUMN_COUNT) {
+            throw new IllegalArgumentException(
+                "has " + columns.length + " columns, expected " + UNIPROT_ROW_COLUMN_COUNT
+            );
+        }
+        if (columns[UNIPROT_ACCESSION_COLUMN_INDEX].trim().isEmpty()) {
+            throw new IllegalArgumentException(
+                "has an empty UniProt accession (column " + (UNIPROT_ACCESSION_COLUMN_INDEX + 1) + ")"
+            );
+        }
+        for (int index : ensEMBLIdentifierIndices) {
+            if (columns[index].trim().isEmpty()) {
+                throw new IllegalArgumentException(
+                    "has an empty Ensembl identifier (column " + (index + 1) + ")"
+                );
+            }
+        }
+        return columns;
+    }
+
     private static String getBioMartQuery(String bioMartSpeciesName, String searchTerm) {
         return String.join(System.lineSeparator(),
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
