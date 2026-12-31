@@ -6,7 +6,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -160,12 +159,9 @@ public class MondoOBOFileParser {
 		 * to this term. A DOID cross-reference is kept only when its qualifier includes the source
 		 * MONDO:equivalentTo, or MONDO:equivalentObsolete (the DOID term is obsolete but was
 		 * equivalent to this one). Any other qualifier, or none, is not an equivalence.
-		 * Empty for an obsolete term.
+		 * Obsolete terms are left out by {@link MondoOBOFileParser#parseOBOFile()}, not here.
 		 */
 		public List<String> getDiseaseOntologyXRefs() {
-			if (isObsolete()) {
-				return Collections.emptyList();
-			}
 			return this.xrefs.stream()
 				.filter(MondoXRef::isDiseaseOntology)
 				.filter(MondoXRef::isEquivalent)
