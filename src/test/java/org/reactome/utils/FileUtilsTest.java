@@ -9,6 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.reactome.utils.TestArchives.gzip;
@@ -28,6 +30,7 @@ public class FileUtilsTest {
 
         assertEquals(folder.resolve("data.tsv").toAbsolutePath(), extracted);
         assertEquals("x\ty", read(extracted));
+        assertNoPartialFiles(folder);
     }
 
     @Test
@@ -155,9 +158,13 @@ public class FileUtilsTest {
         }
         Files.write(archive, bytes);
 
+        Files.write(tempDir.resolve("data.tsv"), "earlier".getBytes(StandardCharsets.UTF_8));
+
         IOException e = assertThrows(IOException.class, () -> FileUtils.unzipFile(archive, "data.tsv"));
 
         assertTrue(e.getMessage().contains("more than one"), e.getMessage());
+        assertEquals("earlier", read(tempDir.resolve("data.tsv")), "the earlier extract is left as it was");
+        assertNoPartialFiles(tempDir);
     }
 
     @Test
@@ -169,8 +176,28 @@ public class FileUtilsTest {
         Path archive = zip(tempDir.resolve("a.zip"), "data.tsv", content.toString());
         byte[] bytes = Files.readAllBytes(archive);
         Files.write(archive, Arrays.copyOf(bytes, bytes.length / 2));
+        Files.write(tempDir.resolve("data.tsv"), "earlier".getBytes(StandardCharsets.UTF_8));
 
         assertThrows(IOException.class, () -> FileUtils.unzipFile(archive, "data.tsv"));
+
+        assertEquals("earlier", read(tempDir.resolve("data.tsv")), "the earlier extract is left as it was");
+        assertNoPartialFiles(tempDir);
+    }
+
+    @Test
+    public void unzipFileLeavesNoPartialFileWhenCutOffWithNoEarlierExtract() throws IOException {
+        StringBuilder content = new StringBuilder();
+        for (int i = 0; i < 20000; i++) {
+            content.append("HMDB").append(i).append('\t').append(i * 7919 % 100003).append('\n');
+        }
+        Path archive = zip(tempDir.resolve("a.zip"), "data.tsv", content.toString());
+        byte[] bytes = Files.readAllBytes(archive);
+        Files.write(archive, Arrays.copyOf(bytes, bytes.length / 2));
+
+        assertThrows(IOException.class, () -> FileUtils.unzipFile(archive, "data.tsv"));
+
+        assertFalse(Files.exists(tempDir.resolve("data.tsv")));
+        assertNoPartialFiles(tempDir);
     }
 
     @Test
@@ -191,6 +218,24 @@ public class FileUtilsTest {
 
         assertEquals(tempDir.resolve("data.csv"), output);
         assertEquals("a,b", read(output));
+        assertNoPartialFiles(tempDir);
+    }
+
+    @Test
+    public void gunzipFileLeavesTheEarlierOutputAndNoPartialFileWhenCutOff() throws IOException {
+        StringBuilder content = new StringBuilder();
+        for (int i = 0; i < 20000; i++) {
+            content.append(i).append(',').append(i * 7919 % 100003).append('\n');
+        }
+        Path archive = gzip(tempDir.resolve("data.csv.gz"), content.toString());
+        byte[] bytes = Files.readAllBytes(archive);
+        Files.write(archive, Arrays.copyOf(bytes, bytes.length / 2));
+        Files.write(tempDir.resolve("data.csv"), "earlier".getBytes(StandardCharsets.UTF_8));
+
+        assertThrows(IOException.class, () -> FileUtils.gunzipFile(archive));
+
+        assertEquals("earlier", read(tempDir.resolve("data.csv")), "the earlier output is left as it was");
+        assertNoPartialFiles(tempDir);
     }
 
     @Test
@@ -216,6 +261,13 @@ public class FileUtilsTest {
         assertEquals(Paths.get("x.zip.d/a.tsv"), FileUtils.getPathWithoutZipExtension(Paths.get("x.zip.d/a.tsv.zip")));
         assertEquals(Paths.get("a.gz.tsv"), FileUtils.getPathWithoutZipExtension(Paths.get("a.gz.tsv.zip")));
         assertEquals(Paths.get("x.gz.d/a.tsv"), FileUtils.getPathWithoutZipExtension(Paths.get("x.gz.d/a.tsv")));
+    }
+
+    private static void assertNoPartialFiles(Path folder) throws IOException {
+        try (java.util.stream.Stream<Path> files = Files.list(folder)) {
+            assertEquals(Collections.emptyList(),
+                files.filter(file -> file.getFileName().toString().endsWith(".part")).collect(Collectors.toList()));
+        }
     }
 
     private static String read(Path file) throws IOException {

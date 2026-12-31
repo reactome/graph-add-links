@@ -4,17 +4,15 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.reactome.fileprocessors.FileProcessor;
 
-import javax.xml.transform.*;
-import javax.xml.transform.stream.StreamResult;
-import javax.xml.transform.stream.StreamSource;
-import java.io.*;
+import javax.xml.transform.TransformerException;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 
 import static org.reactome.utils.FileUtils.unzipFile;
-import static org.reactome.utils.XMLUtils.newSecureTransformerFactory;
+import static org.reactome.utils.XMLUtils.transform;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -59,20 +57,11 @@ public class HMDBMetaboliteFileProcessor implements FileProcessor {
         return this.chEBIToResourceIdentifiers;
     }
 
-    private void transformHMDBMetaboliteXML() {
-        TransformerFactory factory = newSecureTransformerFactory();
-
-        Source source = new StreamSource(this.getClass().getClassLoader().getResourceAsStream(
-            "xml_transformers/hmdb_metabolites_transform.xsl"));
-        Transformer transformer;
+    private void transformHMDBMetaboliteXML() throws IOException {
         try {
-            transformer = factory.newTransformer(source);
-
-            Source xmlSource = new StreamSource(getUnzippedFilePath().toString());
-            Result outputTarget =  new StreamResult(new File(getTransformedFilePath().toString()));
-            transformer.transform(xmlSource, outputTarget);
+            transform("xml_transformers/hmdb_metabolites_transform.xsl", getUnzippedFilePath(), getTransformedFilePath());
         } catch (TransformerException e) {
-            throw new RuntimeException("Unable to transform HMDB metabolites XML" ,e);
+            throw new RuntimeException("Unable to transform HMDB metabolites XML", e);
         }
     }
 

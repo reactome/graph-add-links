@@ -2,10 +2,7 @@ package org.reactome.resource.orphanet;
 
 import org.reactome.fileprocessors.FileProcessor;
 
-import javax.xml.transform.*;
-import javax.xml.transform.stream.StreamResult;
-import javax.xml.transform.stream.StreamSource;
-import java.io.File;
+import javax.xml.transform.TransformerException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,7 +12,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-import static org.reactome.utils.XMLUtils.newSecureTransformerFactory;
+import static org.reactome.utils.XMLUtils.transform;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -77,19 +74,11 @@ public class OrphanetFileProcessor implements FileProcessor {
         return this.uniProtToResourceIdentifiers;
     }
 
-    private void transformOrphanetXML() {
-        TransformerFactory factory = newSecureTransformerFactory();
-
-        Source source = new StreamSource(this.getClass().getClassLoader().getResourceAsStream(
-            "xml_transformers/orphanet_transform.xsl"));
+    private void transformOrphanetXML() throws IOException {
         try {
-            Transformer transformer = factory.newTransformer(source);
-
-            Source xmlSource = new StreamSource(getFilePath().toString());
-            Result outputTarget =  new StreamResult(new File(getTransformedFilePath().toString()));
-            transformer.transform(xmlSource, outputTarget);
+            transform("xml_transformers/orphanet_transform.xsl", getFilePath(), getTransformedFilePath());
         } catch (TransformerException e) {
-            throw new RuntimeException("Unable to transform Orphanet XML" ,e);
+            throw new RuntimeException("Unable to transform Orphanet XML", e);
         }
     }
 

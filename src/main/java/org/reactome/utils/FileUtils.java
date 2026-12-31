@@ -25,7 +25,8 @@ public class FileUtils {
     /**
      * Extracts one expected file from a zip archive into the folder holding the archive. Other entries are skipped,
      * not written: the download folder is shared by every resource, so writing them could replace another
-     * resource's files.
+     * resource's files. The file is written under a temporary name and moved into place only once the whole archive
+     * has been read without error, so a failed extraction leaves any earlier extract as it was and no partial file.
      *
      * @return the path of the extracted file
      * @throws IOException if the file is not a zip archive or holds no entry, if it has no entry named
@@ -45,22 +46,40 @@ public class FileUtils {
         }
 
         List<String> otherEntryNames = new ArrayList<>();
-        boolean found = false;
-        try (ZipInputStream zipInputStream = new ZipInputStream(Files.newInputStream(zipFilePath))) {
-            ZipEntry zipEntry;
-            while ((zipEntry = zipInputStream.getNextEntry()) != null) {
-                if (!zipEntry.getName().equals(expectedEntryName) || zipEntry.isDirectory()) {
-                    otherEntryNames.add(printable(zipEntry.getName()));
-                    continue;
+        Path temporaryFile = null;
+        try {
+            try (ZipInputStream zipInputStream = new ZipInputStream(Files.newInputStream(zipFilePath))) {
+                ZipEntry zipEntry;
+                while ((zipEntry = zipInputStream.getNextEntry()) != null) {
+                    if (!zipEntry.getName().equals(expectedEntryName)) {
+                        otherEntryNames.add(printable(zipEntry.getName()));
+                        continue;
+                    }
+                    if (temporaryFile != null) {
+                        throw new IOException(
+                            zipFilePath + " has more than one entry named '" + expectedEntryName + "'");
+                    }
+                    Files.createDirectories(target.getParent());
+                    temporaryFile = createTemporaryFileFor(target);
+                    Files.copy(zipInputStream, temporaryFile, StandardCopyOption.REPLACE_EXISTING);
                 }
-                if (found) {
-                    throw new IOException(zipFilePath + " has more than one entry named '" + expectedEntryName + "'");
-                }
-                found = true;
-                Files.createDirectories(target.getParent());
-                Files.copy(zipInputStream, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            checkExpectedEntryFound(temporaryFile != null, zipFilePath, expectedEntryName, otherEntryNames);
+            Files.move(temporaryFile, target, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            if (temporaryFile != null) {
+                Files.deleteIfExists(temporaryFile);
             }
         }
+
+        if (!otherEntryNames.isEmpty()) {
+            logger.warn("Skipped entries {} of {}: only '{}' is read", otherEntryNames, zipFilePath, expectedEntryName);
+        }
+        return target;
+    }
+
+    private static void checkExpectedEntryFound(
+        boolean found, Path zipFilePath, String expectedEntryName, List<String> otherEntryNames) throws IOException {
 
         if (!found && otherEntryNames.isEmpty()) {
             throw new IOException("No entry could be read from " + zipFilePath + "; is it a zip archive"
@@ -70,10 +89,15 @@ public class FileUtils {
             throw new IOException(zipFilePath + " has no entry named '" + expectedEntryName + "' (it has "
                 + otherEntryNames + "); has the archive's layout changed?");
         }
-        if (!otherEntryNames.isEmpty()) {
-            logger.warn("Skipped entries {} of {}: only '{}' is read", otherEntryNames, zipFilePath, expectedEntryName);
-        }
-        return target;
+    }
+
+    /**
+     * @return a new empty file in the target's folder, named after the target, for writing the target's content
+     * before moving it into place
+     */
+    public static Path createTemporaryFileFor(Path target) throws IOException {
+        Path absoluteTarget = target.toAbsolutePath();
+        return Files.createTempFile(absoluteTarget.getParent(), "." + absoluteTarget.getFileName() + ".", ".part");
     }
 
     /** @return the name with control characters escaped, so a name from a downloaded archive can't forge log lines */
@@ -90,7 +114,9 @@ public class FileUtils {
     }
 
     /**
-     * Decompresses a gzip file next to it, under its name without the final ".gz".
+     * Decompresses a gzip file next to it, under its name without the final ".gz". The
+     * output is written under a temporary name and moved into place only once the whole file has been decompressed,
+     * so a failure leaves any earlier output as it was and no partial file.
      *
      * @return the path of the decompressed file
      * @throws IllegalArgumentException if the file's name does not end in ".gz"
@@ -103,8 +129,14 @@ public class FileUtils {
         }
 
         Path outputPath = getPathWithoutZipExtension(filePath);
-        try (GZIPInputStream gzipInputStream = new GZIPInputStream(Files.newInputStream(filePath))) {
-            Files.copy(gzipInputStream, outputPath, StandardCopyOption.REPLACE_EXISTING);
+        Path temporaryFile = createTemporaryFileFor(outputPath);
+        try {
+            try (GZIPInputStream gzipInputStream = new GZIPInputStream(Files.newInputStream(filePath))) {
+                Files.copy(gzipInputStream, temporaryFile, StandardCopyOption.REPLACE_EXISTING);
+            }
+            Files.move(temporaryFile, outputPath, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporaryFile);
         }
         return outputPath;
     }

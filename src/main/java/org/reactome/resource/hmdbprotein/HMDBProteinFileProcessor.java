@@ -2,17 +2,15 @@ package org.reactome.resource.hmdbprotein;
 
 import org.reactome.fileprocessors.FileProcessor;
 
-import javax.xml.transform.*;
-import javax.xml.transform.stream.StreamResult;
-import javax.xml.transform.stream.StreamSource;
-import java.io.*;
+import javax.xml.transform.TransformerException;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 
 import static org.reactome.utils.FileUtils.unzipFile;
-import static org.reactome.utils.XMLUtils.newSecureTransformerFactory;
+import static org.reactome.utils.XMLUtils.transform;
 import static org.reactome.utils.UniProtUtils.isValidUniProtId;
 
 /**
@@ -56,20 +54,11 @@ public class HMDBProteinFileProcessor implements FileProcessor {
         return this.uniProtToResourceIdentifiers;
     }
 
-    private void transformHMDBProteinXML() {
-        TransformerFactory factory = newSecureTransformerFactory();
-
-        Source source = new StreamSource(this.getClass().getClassLoader().getResourceAsStream(
-            "xml_transformers/hmdb_protein_transform.xsl"));
-        Transformer transformer;
+    private void transformHMDBProteinXML() throws IOException {
         try {
-            transformer = factory.newTransformer(source);
-
-            Source xmlSource = new StreamSource(getUnzippedFilePath().toString());
-            Result outputTarget =  new StreamResult(new File(getTransformedFilePath().toString()));
-            transformer.transform(xmlSource, outputTarget);
+            transform("xml_transformers/hmdb_protein_transform.xsl", getUnzippedFilePath(), getTransformedFilePath());
         } catch (TransformerException e) {
-            throw new RuntimeException("Unable to transform HMDB protein XML" ,e);
+            throw new RuntimeException("Unable to transform HMDB protein XML", e);
         }
     }
 
