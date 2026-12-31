@@ -9,7 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.reactome.utils.TestArchives.gzip;
@@ -21,56 +20,84 @@ public class FileUtilsTest {
     Path tempDir;
 
     @Test
-    public void unzipFileExtractsEveryEntryNextToTheArchive() throws IOException {
+    public void unzipFileExtractsTheExpectedEntryNextToTheArchive() throws IOException {
         Path folder = Files.createDirectory(tempDir.resolve("downloads"));
-        Path archive = zip(folder.resolve("a.zip"), "one.txt", "1", "two.txt", "2");
+        Path archive = zip(folder.resolve("a.zip"), "data.tsv", "x\ty");
 
-        List<Path> extracted = FileUtils.unzipFile(archive);
+        Path extracted = FileUtils.unzipFile(archive, "data.tsv");
 
-        assertEquals(Arrays.asList(folder.resolve("one.txt"), folder.resolve("two.txt")), extracted);
-        assertEquals("1", read(folder.resolve("one.txt")));
-        assertEquals("2", read(folder.resolve("two.txt")));
+        assertEquals(folder.resolve("data.tsv").toAbsolutePath(), extracted);
+        assertEquals("x\ty", read(extracted));
     }
 
     @Test
-    public void unzipFileRefusesAnEntryLeavingTheFolder() throws IOException {
+    public void unzipFileWritesNoOtherEntrySoAnotherResourcesFilesAreKept() throws IOException {
         Path folder = Files.createDirectory(tempDir.resolve("downloads"));
-        Path archive = zip(folder.resolve("a.zip"), "../evil.txt", "evil");
+        Files.write(folder.resolve("en_product6.xml"), "orphanet".getBytes(StandardCharsets.UTF_8));
+        Files.createDirectory(folder.resolve("uniprot_mappings"));
+        Files.write(folder.resolve("uniprot_mappings/uniprot_2_ctdgene.tsv"), "ctd".getBytes(StandardCharsets.UTF_8));
+        Path archive = zip(folder.resolve("proteinatlas.tsv.zip"),
+            "proteinatlas.tsv", "hpa",
+            "en_product6.xml", "FORGED",
+            "uniprot_mappings/uniprot_2_ctdgene.tsv", "FORGED",
+            "proteinatlas.tsv.zip", "FORGED",
+            "new_folder/new.txt", "FORGED");
+        byte[] archiveBytes = Files.readAllBytes(archive);
 
-        IOException e = assertThrows(IOException.class, () -> FileUtils.unzipFile(archive));
+        Path extracted = FileUtils.unzipFile(archive, "proteinatlas.tsv");
 
-        assertTrue(e.getMessage().contains("../evil.txt"), e.getMessage());
-        assertFalse(Files.exists(tempDir.resolve("evil.txt")), "nothing is written outside the folder");
+        assertEquals("hpa", read(extracted));
+        assertEquals("orphanet", read(folder.resolve("en_product6.xml")));
+        assertEquals("ctd", read(folder.resolve("uniprot_mappings/uniprot_2_ctdgene.tsv")));
+        assertArrayEquals(archiveBytes, Files.readAllBytes(archive), "the archive itself is kept");
+        assertFalse(Files.exists(folder.resolve("new_folder")));
     }
 
     @Test
-    public void unzipFileRefusesAnEntryLeavingTheFolderThroughASubfolder() throws IOException {
+    public void unzipFileWritesNoEntryLeavingTheFolder() throws IOException {
         Path folder = Files.createDirectory(tempDir.resolve("downloads"));
-        Path archive = zip(folder.resolve("a.zip"), "sub/../../evil.txt", "evil");
+        Path outside = tempDir.resolve("abs.txt").toAbsolutePath();
+        Path archive = zip(folder.resolve("a.zip"),
+            "../evil.txt", "evil", "sub/../../evil2.txt", "evil", outside.toString(), "evil", "data.tsv", "ok");
 
-        assertThrows(IOException.class, () -> FileUtils.unzipFile(archive));
+        FileUtils.unzipFile(archive, "data.tsv");
+
         assertFalse(Files.exists(tempDir.resolve("evil.txt")));
-    }
-
-    @Test
-    public void unzipFileRefusesAnAbsoluteEntry() throws IOException {
-        Path folder = Files.createDirectory(tempDir.resolve("downloads"));
-        Path outside = tempDir.resolve("evil.txt").toAbsolutePath();
-        Path archive = zip(folder.resolve("a.zip"), outside.toString(), "evil");
-
-        assertThrows(IOException.class, () -> FileUtils.unzipFile(archive));
+        assertFalse(Files.exists(tempDir.resolve("evil2.txt")));
         assertFalse(Files.exists(outside));
     }
 
     @Test
-    public void unzipFileCreatesFoldersOfTheArchive() throws IOException {
-        Path archive = zip(tempDir.resolve("a.zip"), "dir/", "", "dir/inner.txt", "in", "other/deep.txt", "deep");
+    public void unzipFileRefusesAnExpectedNameLeavingTheFolder() throws IOException {
+        Path folder = Files.createDirectory(tempDir.resolve("downloads"));
+        Path outside = tempDir.resolve("abs.txt").toAbsolutePath();
 
-        List<Path> extracted = FileUtils.unzipFile(archive);
+        Path archive = zip(folder.resolve("a.zip"), "../evil.txt", "evil");
+        IOException e = assertThrows(IOException.class, () -> FileUtils.unzipFile(archive, "../evil.txt"));
+        assertTrue(e.getMessage().contains("../evil.txt"), e.getMessage());
+        assertFalse(Files.exists(tempDir.resolve("evil.txt")), "nothing is written outside the folder");
 
-        assertEquals(Arrays.asList(tempDir.resolve("dir/inner.txt"), tempDir.resolve("other/deep.txt")), extracted);
-        assertEquals("in", read(tempDir.resolve("dir/inner.txt")));
-        assertEquals("deep", read(tempDir.resolve("other/deep.txt")));
+        Path absoluteArchive = zip(folder.resolve("b.zip"), outside.toString(), "evil");
+        assertThrows(IOException.class, () -> FileUtils.unzipFile(absoluteArchive, outside.toString()));
+        assertFalse(Files.exists(outside));
+    }
+
+    @Test
+    public void unzipFileRefusesAnExpectedNameThatIsTheArchive() throws IOException {
+        Path archive = zip(tempDir.resolve("a.zip"), "a.zip", "FORGED");
+        byte[] archiveBytes = Files.readAllBytes(archive);
+
+        assertThrows(IOException.class, () -> FileUtils.unzipFile(archive, "a.zip"));
+        assertArrayEquals(archiveBytes, Files.readAllBytes(archive));
+    }
+
+    @Test
+    public void unzipFileCreatesTheFolderOfAnExpectedEntryInASubfolder() throws IOException {
+        Path archive = zip(tempDir.resolve("a.zip"), "dir/", "", "dir/inner.txt", "in");
+
+        Path extracted = FileUtils.unzipFile(archive, "dir/inner.txt");
+
+        assertEquals("in", read(extracted));
     }
 
     @Test
@@ -78,7 +105,7 @@ public class FileUtilsTest {
         Path errorPage = Files.write(tempDir.resolve("a.zip"),
             "<html><body>503 Service Unavailable</body></html>".getBytes(StandardCharsets.UTF_8));
 
-        IOException e = assertThrows(IOException.class, () -> FileUtils.unzipFile(errorPage));
+        IOException e = assertThrows(IOException.class, () -> FileUtils.unzipFile(errorPage, "data.tsv"));
 
         assertTrue(e.getMessage().contains("zip archive"), e.getMessage());
     }
@@ -87,17 +114,7 @@ public class FileUtilsTest {
     public void unzipFileRefusesAnEmptyFile() throws IOException {
         Path empty = Files.createFile(tempDir.resolve("a.zip"));
 
-        assertThrows(IOException.class, () -> FileUtils.unzipFile(empty));
-    }
-
-    @Test
-    public void unzipFileWithExpectedEntryReturnsItsPath() throws IOException {
-        Path archive = zip(tempDir.resolve("a.zip"), "data.tsv", "x\ty");
-
-        Path extracted = FileUtils.unzipFile(archive, "data.tsv");
-
-        assertEquals(tempDir.resolve("data.tsv").toAbsolutePath(), extracted);
-        assertEquals("x\ty", read(extracted));
+        assertThrows(IOException.class, () -> FileUtils.unzipFile(empty, "data.tsv"));
     }
 
     @Test
@@ -115,6 +132,32 @@ public class FileUtilsTest {
         Path archive = zip(tempDir.resolve("a.zip"), "dir/data.tsv", "x");
 
         assertThrows(IOException.class, () -> FileUtils.unzipFile(archive, "data.tsv"));
+    }
+
+    @Test
+    public void unzipFileRefusesAnArchiveHoldingOnlyAFolderOfTheExpectedName() throws IOException {
+        Path archive = zip(tempDir.resolve("a.zip"), "data.tsv/", "");
+
+        assertThrows(IOException.class, () -> FileUtils.unzipFile(archive, "data.tsv"));
+    }
+
+    @Test
+    public void unzipFileRefusesTwoEntriesOfTheExpectedName() throws IOException {
+        Path archive = tempDir.resolve("a.zip");
+        // ZipOutputStream refuses duplicate names, so write the second copy under a same-length name and rename it.
+        zip(archive, "data.tsv", "one", "datb.tsv", "two");
+        byte[] bytes = Files.readAllBytes(archive);
+        byte[] from = "datb.tsv".getBytes(StandardCharsets.UTF_8);
+        for (int i = 0; i + from.length <= bytes.length; i++) {
+            if (Arrays.equals(Arrays.copyOfRange(bytes, i, i + from.length), from)) {
+                bytes[i + 3] = 'a';
+            }
+        }
+        Files.write(archive, bytes);
+
+        IOException e = assertThrows(IOException.class, () -> FileUtils.unzipFile(archive, "data.tsv"));
+
+        assertTrue(e.getMessage().contains("more than one"), e.getMessage());
     }
 
     @Test
@@ -140,6 +183,8 @@ public class FileUtilsTest {
         Path file = Files.write(tempDir.resolve("data.csv"), "a,b".getBytes(StandardCharsets.UTF_8));
 
         assertThrows(IllegalArgumentException.class, () -> FileUtils.gunzipFile(file));
+        Path bare = Files.write(tempDir.resolve(".gz"), "a,b".getBytes(StandardCharsets.UTF_8));
+        assertThrows(IllegalArgumentException.class, () -> FileUtils.gunzipFile(bare));
     }
 
     @Test

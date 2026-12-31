@@ -14,6 +14,8 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.reactome.utils.ExternalEntityAssertions.SECRET;
+import static org.reactome.utils.ExternalEntityAssertions.assertExternalEntityRefused;
 
 public class OrphanetFileProcessorTest {
 
@@ -158,13 +160,14 @@ public class OrphanetFileProcessorTest {
 
     @Test
     public void refusesAFileDeclaringAnExternalEntity() throws IOException {
-        Path secret = Files.write(tempDir.resolve("secret.txt"), "Q99999".getBytes(StandardCharsets.UTF_8));
+        Path secret = Files.write(tempDir.resolve("secret.txt"), SECRET.getBytes(StandardCharsets.UTF_8));
         Path file = writeRaw("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
             + "<!DOCTYPE NJDBOR [<!ENTITY x SYSTEM \"" + secret.toUri() + "\">]>\n"
             + "<NJDBOR><DisorderList count=\"1\">" + disorder(gene("AK9", ref("Reactome", "&x;")))
             + "</DisorderList></NJDBOR>");
 
-        assertThrows(RuntimeException.class, () -> processor(file).getSourceToResourceIdentifiers());
+        assertExternalEntityRefused(() -> processor(file).getSourceToResourceIdentifiers(),
+            tempDir.resolve("en_product6.xml.transformed.csv"));
     }
 
     /** A processor that accepts any file mapping at least one pair, for tests of the mapping itself. */

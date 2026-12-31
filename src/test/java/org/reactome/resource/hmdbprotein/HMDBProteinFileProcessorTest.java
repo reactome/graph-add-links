@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.reactome.utils.ExternalEntityAssertions.SECRET;
+import static org.reactome.utils.ExternalEntityAssertions.assertExternalEntityRefused;
 import static org.reactome.utils.TestArchives.zip;
 
 public class HMDBProteinFileProcessorTest {
@@ -39,13 +41,13 @@ public class HMDBProteinFileProcessorTest {
 
     @Test
     public void refusesAFileDeclaringAnExternalEntity() throws IOException {
-        Path secret = Files.write(tempDir.resolve("secret.txt"), "Q99999".getBytes(StandardCharsets.UTF_8));
+        Path secret = Files.write(tempDir.resolve("secret.txt"), SECRET.getBytes(StandardCharsets.UTF_8));
         String xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE hmdb [<!ENTITY x SYSTEM \"" + secret.toUri() + "\">]>\n"
             + "<hmdb xmlns=\"http://www.hmdb.ca\">" + protein("HMDBP00001", "&x;") + "</hmdb>";
         Path archive = zip(tempDir.resolve("hmdb_proteins.zip"), "hmdb_proteins.xml", xml);
 
-        assertThrows(RuntimeException.class,
-            () -> new HMDBProteinFileProcessor(archive).getSourceToResourceIdentifiers());
+        assertExternalEntityRefused(() -> new HMDBProteinFileProcessor(archive).getSourceToResourceIdentifiers(),
+            tempDir.resolve("hmdb_proteins.xml.transformed.tsv"));
     }
 
     private static String hmdb(String proteins) {

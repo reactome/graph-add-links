@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.reactome.utils.ExternalEntityAssertions.SECRET;
+import static org.reactome.utils.ExternalEntityAssertions.assertExternalEntityRefused;
 import static org.reactome.utils.TestArchives.zip;
 
 public class HMDBMetaboliteFileProcessorTest {
@@ -40,13 +42,13 @@ public class HMDBMetaboliteFileProcessorTest {
 
     @Test
     public void refusesAFileDeclaringAnExternalEntity() throws IOException {
-        Path secret = Files.write(tempDir.resolve("secret.txt"), "12345".getBytes(StandardCharsets.UTF_8));
+        Path secret = Files.write(tempDir.resolve("secret.txt"), SECRET.getBytes(StandardCharsets.UTF_8));
         String xml = "<?xml version=\"1.0\"?>\n<!DOCTYPE hmdb [<!ENTITY x SYSTEM \"" + secret.toUri() + "\">]>\n"
             + "<hmdb xmlns=\"http://www.hmdb.ca\">" + metabolite("HMDB0000001", "&x;") + "</hmdb>";
         Path archive = zip(tempDir.resolve("hmdb_metabolites.zip"), "hmdb_metabolites.xml", xml);
 
-        assertThrows(RuntimeException.class,
-            () -> new HMDBMetaboliteFileProcessor(archive).getSourceToResourceIdentifiers());
+        assertExternalEntityRefused(() -> new HMDBMetaboliteFileProcessor(archive).getSourceToResourceIdentifiers(),
+            tempDir.resolve("hmdb_metabolites.xml.transformed.tsv"));
     }
 
     private static String hmdb(String metabolites) {

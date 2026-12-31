@@ -2,6 +2,8 @@ package org.reactome.utils;
 
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.io.*;
 import java.nio.file.Files;
@@ -9,7 +11,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -19,61 +20,59 @@ import java.util.zip.ZipInputStream;
  *         Created 11/20/2023
  */
 public class FileUtils {
+    private static final Logger logger = LogManager.getLogger();
 
     /**
-     * Extracts every file of a zip archive into the folder holding the archive.
+     * Extracts one expected file from a zip archive into the folder holding the archive. Other entries are skipped,
+     * not written: the download folder is shared by every resource, so writing them could replace another
+     * resource's files.
      *
-     * @return the paths of the extracted files, in the order of the archive
-     * @throws IOException if the file is not a zip archive or holds no entry, or an entry's path would leave the
-     * archive's folder (zip-slip)
+     * @return the path of the extracted file
+     * @throws IOException if the file is not a zip archive or holds no entry, if it has no entry named
+     * expectedEntryName or more than one, or if expectedEntryName would put the file outside the archive's folder
+     * or onto the archive itself
      */
-    public static List<Path> unzipFile(Path zipFilePath) throws IOException {
+    public static Path unzipFile(Path zipFilePath, String expectedEntryName) throws IOException {
         Path folder = zipFilePath.toAbsolutePath().getParent().normalize();
-        List<Path> extractedFiles = new ArrayList<>();
-        boolean anyEntry = false;
+        Path target = folder.resolve(expectedEntryName).normalize();
+        if (!target.startsWith(folder) || target.equals(folder)) {
+            throw new IOException("Refusing zip entry '" + expectedEntryName + "' of " + zipFilePath
+                + ": its path is outside " + folder);
+        }
+        if (target.equals(zipFilePath.toAbsolutePath().normalize())) {
+            throw new IOException("Refusing zip entry '" + expectedEntryName + "' of " + zipFilePath
+                + ": it would replace the archive itself");
+        }
 
+        List<String> otherEntryNames = new ArrayList<>();
+        boolean found = false;
         try (ZipInputStream zipInputStream = new ZipInputStream(Files.newInputStream(zipFilePath))) {
             ZipEntry zipEntry;
             while ((zipEntry = zipInputStream.getNextEntry()) != null) {
-                anyEntry = true;
-                Path target = folder.resolve(zipEntry.getName()).normalize();
-                if (!target.startsWith(folder)) {
-                    throw new IOException("Refusing zip entry '" + zipEntry.getName() + "' of " + zipFilePath
-                        + ": its path is outside " + folder);
+                if (!zipEntry.getName().equals(expectedEntryName) || zipEntry.isDirectory()) {
+                    otherEntryNames.add(zipEntry.getName());
+                    continue;
                 }
-
-                if (zipEntry.isDirectory()) {
-                    Files.createDirectories(target);
-                } else {
-                    Files.createDirectories(target.getParent());
-                    Files.copy(zipInputStream, target, StandardCopyOption.REPLACE_EXISTING);
-                    extractedFiles.add(target);
+                if (found) {
+                    throw new IOException(zipFilePath + " has more than one entry named '" + expectedEntryName + "'");
                 }
+                found = true;
+                Files.createDirectories(target.getParent());
+                Files.copy(zipInputStream, target, StandardCopyOption.REPLACE_EXISTING);
             }
         }
 
-        if (!anyEntry) {
+        if (!found && otherEntryNames.isEmpty()) {
             throw new IOException("No entry could be read from " + zipFilePath + "; is it a zip archive?");
         }
-        return extractedFiles;
-    }
-
-    /**
-     * Extracts a zip archive into the folder holding it, as {@link #unzipFile(Path)} does, and checks that it held
-     * the expected file.
-     *
-     * @return the path of the extracted expected file
-     * @throws IOException as {@link #unzipFile(Path)} does, or if the archive has no file named expectedEntryName
-     */
-    public static Path unzipFile(Path zipFilePath, String expectedEntryName) throws IOException {
-        List<Path> extractedFiles = unzipFile(zipFilePath);
-        Path expectedFile = zipFilePath.toAbsolutePath().getParent().normalize().resolve(expectedEntryName).normalize();
-        if (!extractedFiles.contains(expectedFile)) {
+        if (!found) {
             throw new IOException(zipFilePath + " has no entry named '" + expectedEntryName + "' (it has "
-                + extractedFiles.stream().map(path -> path.getFileName().toString()).collect(Collectors.toList())
-                + "); has the archive's layout changed?");
+                + otherEntryNames + "); has the archive's layout changed?");
         }
-        return expectedFile;
+        if (!otherEntryNames.isEmpty()) {
+            logger.warn("Skipped entries {} of {}: only '{}' is read", otherEntryNames, zipFilePath, expectedEntryName);
+        }
+        return target;
     }
 
     /**
@@ -84,7 +83,8 @@ public class FileUtils {
      * @throws IOException if the file is not in gzip format or cannot be read or written
      */
     public static Path gunzipFile(Path filePath) throws IOException {
-        if (!filePath.getFileName().toString().endsWith(".gz")) {
+        String fileName = filePath.getFileName().toString();
+        if (!fileName.endsWith(".gz") || fileName.equals(".gz")) {
             throw new IllegalArgumentException("Not a .gz file: " + filePath);
         }
 
