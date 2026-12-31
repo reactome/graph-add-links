@@ -19,6 +19,12 @@ public class MondoFileProcessor implements FileProcessor {
 		this.filePath = filePath;
 	}
 
+	/**
+	 * @return Each Disease Ontology identifier (e.g. "DOID:162") mapped to the MONDO ids (without
+	 * their prefix) Mondo states are equivalent to it
+	 * @throws IllegalStateException If the file is not a whole Mondo OBO file (see
+	 * {@link MondoOBOFileParser}), has no current MONDO term, or maps no DOID
+	 */
 	@Override
 	public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
 		if (this.diseaseOntologyToResourceIdentifiers == null) {

@@ -328,8 +328,43 @@ public class MondoFileProcessorTest {
     }
 
     @Test
+    public void refusesAFileCutOffAmongItsTerms() throws IOException {
+        String terms = term("MONDO:0000028", "a disease", "xref: DOID:4 {source=\"MONDO:equivalentTo\"}") + "\n" +
+            term("MONDO:0000029", "cut off", "xref: DOID:5 {source=\"MONDO:equivalentTo\"}");
+        assertRefused(writeRaw(HEADER + "\n" + terms), "cut off");
+        assertRefused(writeRaw(HEADER + "\n" + terms + "\n[Typedef]\n" + terms), "cut off");
+    }
+
+    @Test
+    public void readsAFileCutOffAmongItsTypedefs() throws IOException {
+        Path file = writeRaw(HEADER + "\n" + control() + "\n" + TYPEDEF + "\n[Typedef]\nid: BFO:00");
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set(CONTROL_DOID), result.keySet());
+    }
+
+    @Test
+    public void refusesAFileThatIsNotUtf8() throws IOException {
+        Path file = tempDir.resolve("mondo.obo");
+        Files.write(file, (HEADER + "\n" + control() + "\n" + TYPEDEF).getBytes(StandardCharsets.UTF_16));
+        assertRefused(file, "not UTF-8");
+    }
+
+    @Test
+    public void refusesAnOntologyWhoseIdOnlyStartsWithMondo() throws IOException {
+        assertRefused(writeRaw("format-version: 1.2\nontology: mondo-base\n\n" + control() + "\n" + TYPEDEF),
+            "ontology: mondo");
+    }
+
+    @Test
+    public void refusesAHeaderWithoutFormatVersion() throws IOException {
+        assertRefused(writeRaw("ontology: mondo\n\n" + control() + "\n" + TYPEDEF), "format-version");
+    }
+
+    @Test
     public void readsAFileStartingWithAByteOrderMark() throws IOException {
-        Path file = writeRaw("\uFEFF" + HEADER + "\n" + control());
+        Path file = writeRaw("\uFEFF" + HEADER + "\n" + control() + "\n" + TYPEDEF);
 
         Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
 
@@ -345,6 +380,8 @@ public class MondoFileProcessorTest {
 
         assertEquals(set("0000021"), result.get("DOID:80"));
     }
+
+    private static final String TYPEDEF = "[Typedef]\nid: BFO:0000050\nname: part of\n";
 
     private static final String CONTROL_DOID = "DOID:1000";
 
@@ -376,10 +413,11 @@ public class MondoFileProcessorTest {
         return block.toString();
     }
 
+    /**
+     * @return A file with the header, the blocks and, as in mondo.obo, a [Typedef] after them all
+     */
     private Path write(String... blocks) throws IOException {
-        Path file = tempDir.resolve("mondo.obo");
-        Files.write(file, (HEADER + "\n" + String.join("\n", blocks)).getBytes(StandardCharsets.UTF_8));
-        return file;
+        return writeRaw(HEADER + "\n" + String.join("\n", blocks) + "\n" + TYPEDEF);
     }
 
     private static MondoFileProcessor processor(Path file) {

@@ -2,6 +2,7 @@ package org.reactome.resource.mondo.helpers;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -27,7 +28,9 @@ import java.util.stream.Collectors;
  *
  * The file must start with an OBO header holding {@code format-version:} and
  * {@code ontology: mondo}, before its first block; otherwise (an empty file, an HTML page,
- * another ontology) it is refused with an {@link IllegalStateException}.
+ * another ontology) it is refused with an {@link IllegalStateException}. So is a file that is
+ * not UTF-8, and one with [Term] blocks but no other block after the last of them: mondo.obo
+ * puts its [Typedef] blocks after all its terms, so such a file was cut off among its terms.
  *
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  * Created 7/25/2025
@@ -44,6 +47,14 @@ public class MondoOBOFileParser {
 	}
 
 	public List<MondoTerm> parseOBOFile() throws IOException {
+		try {
+			return parseUTF8OBOFile();
+		} catch (CharacterCodingException e) {
+			throw new IllegalStateException("The Mondo file " + getFilePath() + " is not UTF-8 text: " + e, e);
+		}
+	}
+
+	private List<MondoTerm> parseUTF8OBOFile() throws IOException {
 		List<MondoTerm> terms = new ArrayList<>();
 		try (BufferedReader reader = Files.newBufferedReader(getFilePath())) {
 			String line;
@@ -52,6 +63,8 @@ public class MondoOBOFileParser {
 			boolean hasFormatVersion = false;
 			boolean isMondoOntology = false;
 			boolean firstLine = true;
+			boolean hasTermBlock = false;
+			boolean hasBlockAfterLastTerm = false;
 			while ((line = reader.readLine()) != null) {
 				if (firstLine && line.startsWith(BYTE_ORDER_MARK)) {
 					line = line.substring(BYTE_ORDER_MARK.length());
@@ -73,13 +86,20 @@ public class MondoOBOFileParser {
 					}
 					addIfCurrentMondoTerm(terms, currentTerm);
 					// Lines of a block other than [Term] (e.g. [Typedef]) belong to no term.
-					currentTerm = blockName(line).equals("[Term]") ? new MondoTerm() : null;
+					boolean isTermBlock = blockName(line).equals("[Term]");
+					hasTermBlock |= isTermBlock;
+					hasBlockAfterLastTerm = !isTermBlock;
+					currentTerm = isTermBlock ? new MondoTerm() : null;
 				} else if (currentTerm != null) {
 					parseTermLine(currentTerm, line);
 				}
 			}
 			if (inFileHeader) {
 				checkFileHeader(hasFormatVersion, isMondoOntology);
+			}
+			if (hasTermBlock && !hasBlockAfterLastTerm) {
+				throw new IllegalStateException("The Mondo file " + getFilePath() + " looks cut off: no block " +
+					"(such as [Typedef]) follows its last [Term], though mondo.obo puts them after all its terms");
 			}
 			addIfCurrentMondoTerm(terms, currentTerm);
 		}
