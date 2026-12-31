@@ -29,10 +29,11 @@ public class FileUtils {
      * Extracts one expected file from a zip archive into the folder holding the archive. Other entries are skipped,
      * not written: the download folder is shared by every resource, so writing them could replace another
      * resource's files. The file is written under a temporary name and moved into place only once the expected entry
-     * has been read whole (its CRC checked) and every later entry header has been read without error, so a failed
-     * extraction leaves any earlier extract as it was and no partial file. The zip's central directory is not read:
-     * an archive cut off after the expected entry's data, but before its next entry, is accepted, since the
-     * expected file in it is complete.
+     * has been read whole (its CRC checked) and the entries after it have been read through, so a failed extraction
+     * leaves any earlier extract as it was and no partial file. Reading stops quietly at the first thing after the
+     * expected entry that is not a whole entry header (the end of the file, a cut-off header or other bytes), and
+     * the zip's central directory is not read: such an archive is accepted, since the expected file in it is
+     * complete, but an entry after that point, even a second one of the expected name, goes unseen.
      *
      * @return the path of the extracted file
      * @throws IOException if the file is not a zip archive or holds no entry, if it has no entry named

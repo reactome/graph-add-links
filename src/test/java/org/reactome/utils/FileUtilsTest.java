@@ -239,10 +239,10 @@ public class FileUtilsTest {
 
         Path temporaryFile = FileUtils.createTemporaryFileFor(tempDir.resolve("data.tsv"));
 
+        assertEquals(Files.getPosixFilePermissions(reference), Files.getPosixFilePermissions(temporaryFile));
         assertEquals(tempDir.toAbsolutePath(), temporaryFile.getParent());
         assertTrue(temporaryFile.getFileName().toString().matches("\\.data\\.tsv\\.[0-9a-f]{8}\\.part"),
             temporaryFile.getFileName().toString());
-        assertEquals(Files.getPosixFilePermissions(reference), Files.getPosixFilePermissions(temporaryFile));
     }
 
     @Test
