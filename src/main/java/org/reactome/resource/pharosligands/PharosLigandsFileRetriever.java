@@ -58,6 +58,8 @@ public class PharosLigandsFileRetriever implements Retriever {
 
         private void writeLigandsData(OutputStreamWriter localFileOutputStreamWriter) throws IOException {
             int requestNumber = 0;
+            int totalCount = 0;
+            int retrievedCount = 0;
             while (true) {
                 URL url = getDownloadable().getBaseRemoteURL();
                 HttpURLConnection httpURLConnection = (HttpURLConnection) url.openConnection();
@@ -73,20 +75,37 @@ public class PharosLigandsFileRetriever implements Retriever {
                     throw new RuntimeException("GraphQL query failed: " + httpURLConnection.getResponseCode());
                 }
 
-                List<String> ligandsData = getLigandsData(httpURLConnection.getInputStream());
-                if (ligandsData.isEmpty()) {
+                LigandsPage page = getLigandsPage(httpURLConnection.getInputStream());
+                if (requestNumber == 0) {
+                    totalCount = page.getTotalCount();
+                } else if (page.getTotalCount() != totalCount) {
+                    throw new RuntimeException(
+                        "Pharos ligand count changed during download: expected " + totalCount +
+                        ", got " + page.getTotalCount()
+                    );
+                }
+
+                if (page.getRetrievedCount() == 0) {
                     break;
                 }
 
-                for (String ligandDatum : ligandsData) {
+                retrievedCount += page.getRetrievedCount();
+                if (retrievedCount > totalCount) {
+                    break;
+                }
+
+                for (String ligandDatum : page.getLigandsData()) {
                     localFileOutputStreamWriter.write(ligandDatum);
                 }
 
                 requestNumber += 1;
             }
 
-            //ReadableByteChannel remoteFileByteChannel = Channels.newChannel(httpURLConnection.getInputStream());
-            //localFileOutputStream.getChannel().transferFrom(remoteFileByteChannel, 0, Long.MAX_VALUE);
+            if (retrievedCount != totalCount) {
+                throw new RuntimeException(
+                    "Downloaded " + retrievedCount + " Pharos ligands but the API reported " + totalCount
+                );
+            }
         }
 
         private String getGraphQLQuery(int requestNumber) {
@@ -109,9 +128,10 @@ public class PharosLigandsFileRetriever implements Retriever {
                 + "}\"}";
         }
 
-        private List<String> getLigandsData(InputStream httpURLConnectionInputStream) throws IOException {
+        private LigandsPage getLigandsPage(InputStream httpURLConnectionInputStream) throws IOException {
             JSONObject jsonObject = new JSONObject(getJSONResponse(httpURLConnectionInputStream));
-            JSONArray ligands = ((JSONObject) ((JSONObject) jsonObject.get("data")).get("ligands")).getJSONArray("ligands");
+            JSONObject ligandsResult = (JSONObject) ((JSONObject) jsonObject.get("data")).get("ligands");
+            JSONArray ligands = ligandsResult.getJSONArray("ligands");
 
             List<String> ligandsData = new ArrayList<>();
             for (int i = 0; i < ligands.length(); i++) {
@@ -126,7 +146,31 @@ public class PharosLigandsFileRetriever implements Retriever {
                     }
                 }
             }
-            return ligandsData;
+            return new LigandsPage(ligandsResult.getInt("count"), ligands.length(), ligandsData);
+        }
+
+        private static class LigandsPage {
+            private final int totalCount;
+            private final int retrievedCount;
+            private final List<String> ligandsData;
+
+            private LigandsPage(int totalCount, int retrievedCount, List<String> ligandsData) {
+                this.totalCount = totalCount;
+                this.retrievedCount = retrievedCount;
+                this.ligandsData = ligandsData;
+            }
+
+            private int getTotalCount() {
+                return totalCount;
+            }
+
+            private int getRetrievedCount() {
+                return retrievedCount;
+            }
+
+            private List<String> getLigandsData() {
+                return ligandsData;
+            }
         }
 
         private String getJSONResponse(InputStream httpURLConnectionInputStream) throws IOException {

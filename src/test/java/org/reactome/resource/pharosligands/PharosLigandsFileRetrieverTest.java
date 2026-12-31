@@ -27,7 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Checks that PharosLigandsBasicFileRetriever writes the drug ligands with a Guide to Pharmacology identifier from
- * every page to the local file, and leaves the previous file unchanged when a page fails.
+ * every page to the local file, and leaves the previous file unchanged when a page fails or the reported count
+ * does not match.
  *
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  *         Created 12/21/2026
@@ -39,14 +40,21 @@ public class PharosLigandsFileRetrieverTest {
 
     // More than one page, and more than the 8 KB a writer buffers, so a writer that is never flushed loses lines
     private static final int LIGAND_COUNT = 1500;
+    private static final int RAW_LIGAND_COUNT = LIGAND_COUNT + 2;
 
     private HttpServer httpServer;
     private volatile boolean failSecondPage;
+    private volatile boolean emptyFilteredFirstPage;
+    private volatile int reportedCountOffset;
+    private volatile boolean countDropsOnSecondPage;
     private Path downloadDirectory;
 
     @BeforeEach
     public void startServer() throws IOException {
         this.failSecondPage = false;
+        this.emptyFilteredFirstPage = false;
+        this.reportedCountOffset = 0;
+        this.countDropsOnSecondPage = false;
         this.downloadDirectory = Files.createTempDirectory("pharos-ligands-retriever-test");
 
         this.httpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -73,9 +81,55 @@ public class PharosLigandsFileRetrieverTest {
     }
 
     @Test
+    public void emptyFilteredPageDoesNotStopPaging() throws IOException {
+        this.emptyFilteredFirstPage = true;
+
+        getRetriever().downloadFile();
+
+        StringBuilder expectedContent = new StringBuilder();
+        for (int i = 1000; i < RAW_LIGAND_COUNT; i++) {
+            expectedContent.append(getGTPIdentifier(i)).append("\t").append(getLigandIdentifier(i)).append("\n");
+        }
+        assertThat(readLocalFile(), is(equalTo(expectedContent.toString())));
+    }
+
+    @Test
     public void failedPageKeepsPreviousFileAndLeavesNoTemporaryFile() throws IOException {
         Files.write(getLocalFilePath(), PREVIOUS_FILE_CONTENT.getBytes(StandardCharsets.UTF_8));
         this.failSecondPage = true;
+
+        assertThrows(RuntimeException.class, () -> getRetriever().downloadFile());
+
+        assertThat(readLocalFile(), is(equalTo(PREVIOUS_FILE_CONTENT)));
+        assertThat(TestDownloadables.listFileNames(this.downloadDirectory), contains(LOCAL_FILE_NAME));
+    }
+
+    @Test
+    public void rowCountMismatchFailsAndKeepsPreviousFile() throws IOException {
+        Files.write(getLocalFilePath(), PREVIOUS_FILE_CONTENT.getBytes(StandardCharsets.UTF_8));
+        this.reportedCountOffset = 1;
+
+        assertThrows(RuntimeException.class, () -> getRetriever().downloadFile());
+
+        assertThat(readLocalFile(), is(equalTo(PREVIOUS_FILE_CONTENT)));
+        assertThat(TestDownloadables.listFileNames(this.downloadDirectory), contains(LOCAL_FILE_NAME));
+    }
+
+    @Test
+    public void underreportedCountAtPageBoundaryFails() throws IOException {
+        Files.write(getLocalFilePath(), PREVIOUS_FILE_CONTENT.getBytes(StandardCharsets.UTF_8));
+        this.reportedCountOffset = -502;
+
+        assertThrows(RuntimeException.class, () -> getRetriever().downloadFile());
+
+        assertThat(readLocalFile(), is(equalTo(PREVIOUS_FILE_CONTENT)));
+        assertThat(TestDownloadables.listFileNames(this.downloadDirectory), contains(LOCAL_FILE_NAME));
+    }
+
+    @Test
+    public void countChangingBetweenPagesFails() throws IOException {
+        Files.write(getLocalFilePath(), PREVIOUS_FILE_CONTENT.getBytes(StandardCharsets.UTF_8));
+        this.countDropsOnSecondPage = true;
 
         assertThrows(RuntimeException.class, () -> getRetriever().downloadFile());
 
@@ -91,22 +145,43 @@ public class PharosLigandsFileRetrieverTest {
             return;
         }
 
+        int rawLigandCount = this.countDropsOnSecondPage ? 1000 : RAW_LIGAND_COUNT;
         JSONArray ligands = new JSONArray();
-        if (skip < LIGAND_COUNT) {
-            for (int i = skip; i < Math.min(skip + 1000, LIGAND_COUNT); i++) {
-                ligands.put(getLigand(getLigandIdentifier(i), true, getGTPIdentifier(i)));
+        if (this.emptyFilteredFirstPage) {
+            if (skip < 1000) {
+                for (int i = skip; i < Math.min(skip + 1000, RAW_LIGAND_COUNT); i++) {
+                    ligands.put(getLigand(getLigandIdentifier(i), false, getGTPIdentifier(i)));
+                }
+            } else if (skip < RAW_LIGAND_COUNT) {
+                for (int i = skip; i < RAW_LIGAND_COUNT; i++) {
+                    ligands.put(getLigand(getLigandIdentifier(i), true, getGTPIdentifier(i)));
+                }
             }
-            // Neither a ligand that is not a drug nor one without a Guide to Pharmacology identifier is written
-            ligands.put(getLigand("NOT_A_DRUG", false, "999999"));
-            ligands.put(new JSONObject()
-                .put("ligid", "NO_GTP_IDENTIFIER")
-                .put("name", "NO_GTP_IDENTIFIER")
-                .put("isdrug", true)
-                .put("synonyms", new JSONArray().put(new JSONObject().put("name", "PubChem").put("value", "1"))));
+        } else if (skip < rawLigandCount) {
+            for (int i = skip; i < Math.min(skip + 1000, rawLigandCount); i++) {
+                if (i < LIGAND_COUNT) {
+                    ligands.put(getLigand(getLigandIdentifier(i), true, getGTPIdentifier(i)));
+                } else if (i == LIGAND_COUNT) {
+                    // Neither a ligand that is not a drug nor one without a Guide to Pharmacology identifier is written
+                    ligands.put(getLigand("NOT_A_DRUG", false, "999999"));
+                } else {
+                    ligands.put(new JSONObject()
+                        .put("ligid", "NO_GTP_IDENTIFIER")
+                        .put("name", "NO_GTP_IDENTIFIER")
+                        .put("isdrug", true)
+                        .put("synonyms", new JSONArray().put(new JSONObject().put("name", "PubChem").put("value", "1"))));
+                }
+            }
         }
 
+        int reportedCount = RAW_LIGAND_COUNT + this.reportedCountOffset;
+        if (this.countDropsOnSecondPage && skip > 0) {
+            reportedCount = 1000;
+        }
         byte[] body = new JSONObject()
-            .put("data", new JSONObject().put("ligands", new JSONObject().put("ligands", ligands)))
+            .put("data", new JSONObject().put("ligands", new JSONObject()
+                .put("count", reportedCount)
+                .put("ligands", ligands)))
             .toString().getBytes(StandardCharsets.UTF_8);
         exchange.sendResponseHeaders(200, body.length);
         try (OutputStream responseBody = exchange.getResponseBody()) {
