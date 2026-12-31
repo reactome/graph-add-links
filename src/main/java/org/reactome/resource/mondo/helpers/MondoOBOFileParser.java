@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
  * Any line starting with {@code [} is a block header: it ends the current term, and the lines
  * of a block other than {@code [Term]} ({@code [Typedef]}, {@code [Instance]}) are skipped.
  * The terms mondo.obo imports from other ontologies (CHEBI, GO, genes, ...) are skipped, as are
- * terms marked {@code is_obsolete: true} and terms with more than one {@code id:} line.
+ * terms with any {@code is_obsolete: true} line and terms with more than one {@code id:} line.
  * Trailing modifiers ({@code {...}}) and comments ({@code ! ...}) are ignored on {@code id:}
  * and {@code is_obsolete:} lines and on block headers.
  *
@@ -89,7 +89,10 @@ public class MondoOBOFileParser {
 		} else if (line.startsWith("def:")) {
 			term.setDef(valueOf(line, "def:"));
 		} else if (line.startsWith("is_obsolete:")) {
-			term.setObsolete(firstToken(valueOf(line, "is_obsolete:")).equals("true"));
+			// Once marked obsolete, a term stays obsolete, whatever a later is_obsolete: line says.
+			if (firstToken(valueOf(line, "is_obsolete:")).equals("true")) {
+				term.setObsolete(true);
+			}
 		} else if (line.startsWith("xref:")) {
 			term.addXRef(MondoXRef.parse(valueOf(line, "xref:")));
 		}
@@ -154,7 +157,7 @@ public class MondoOBOFileParser {
 
 		/**
 		 * @return The Disease Ontology identifiers (e.g. "DOID:162") Mondo states are equivalent
-		 * to this term. A DOID cross-reference is kept only when its qualifier is
+		 * to this term. A DOID cross-reference is kept only when its qualifier includes the source
 		 * MONDO:equivalentTo, or MONDO:equivalentObsolete (the DOID term is obsolete but was
 		 * equivalent to this one). Any other qualifier, or none, is not an equivalence.
 		 * Empty for an obsolete term.
@@ -204,9 +207,10 @@ public class MondoOBOFileParser {
 
 	/**
 	 * One xref line's value, e.g. {@code DOID:162 {source="MONDO:equivalentTo", source="EFO:0000311"}}.
+	 * Its form is: identifier, optional quoted description, optional {qualifier}, optional ! comment.
 	 */
 	static class MondoXRef {
-		private static final Pattern SOURCE = Pattern.compile("source\\s*=\\s*\"([^\"]*)\"");
+		private static final Pattern SOURCE = Pattern.compile("(?<![\\w:])source\\s*=\\s*\"([^\"]*)\"");
 		private static final Set<String> EQUIVALENCE_SOURCES = new HashSet<>(Arrays.asList(
 			"MONDO:equivalentTo",
 			"MONDO:equivalentObsolete"
@@ -222,10 +226,12 @@ public class MondoOBOFileParser {
 
 		static MondoXRef parse(String value) {
 			String identifier = value.split("[\\s{!]", 2)[0];
-			int qualifierStart = value.indexOf('{', afterDescription(value, identifier.length()));
+			int qualifierStart = skipWhitespace(value, afterDescription(value, identifier.length()));
 
 			Set<String> sources = new HashSet<>();
-			if (qualifierStart >= 0) {
+			// A qualifier only right after the identifier and description: a '{' further on is
+			// in a comment, or in a malformed description.
+			if (qualifierStart < value.length() && value.charAt(qualifierStart) == '{') {
 				int qualifierEnd = value.indexOf('}', qualifierStart);
 				String qualifier = qualifierEnd >= 0 ?
 					value.substring(qualifierStart, qualifierEnd) : value.substring(qualifierStart);
@@ -242,10 +248,7 @@ public class MondoOBOFileParser {
 		 * contain '{' ({@code DOID:4 "a {b" {source=...}}), or {@code from} if it has none.
 		 */
 		private static int afterDescription(String value, int from) {
-			int i = from;
-			while (i < value.length() && Character.isWhitespace(value.charAt(i))) {
-				i++;
-			}
+			int i = skipWhitespace(value, from);
 			if (i >= value.length() || value.charAt(i) != '"') {
 				return from;
 			}
@@ -257,6 +260,14 @@ public class MondoOBOFileParser {
 				}
 			}
 			return value.length();
+		}
+
+		private static int skipWhitespace(String value, int from) {
+			int i = from;
+			while (i < value.length() && Character.isWhitespace(value.charAt(i))) {
+				i++;
+			}
+			return i;
 		}
 
 		String getIdentifier() {

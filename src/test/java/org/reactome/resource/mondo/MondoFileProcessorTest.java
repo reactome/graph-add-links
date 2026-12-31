@@ -220,6 +220,62 @@ public class MondoFileProcessorTest {
     }
 
     @Test
+    public void aBraceInsideADescriptionIsNotTheQualifier() throws IOException {
+        Path file = write(
+            term("MONDO:0000022", "a disease",
+                // Malformed descriptions holding a qualifier-like decoy: neither may be read as one.
+                "xref: DOID:90 \"{source=\"MONDO:equivalentTo\"}\" {source=\"EFO:1\"}",
+                "xref: DOID:91 \"a \\\" {source=\"MONDO:equivalentTo\"} b\" {source=\"EFO:1\"}")
+        );
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertTrue(result.isEmpty(), "got " + result);
+    }
+
+    @Test
+    public void aBraceInsideACommentIsNotTheQualifier() throws IOException {
+        Path file = write(
+            term("MONDO:0000023", "a disease",
+                "xref: DOID:92 ! a comment {source=\"MONDO:equivalentTo\"}",
+                "xref: DOID:93 \"a description\" ! a comment {source=\"MONDO:equivalentTo\"}",
+                "xref: DOID:94 \"a description\" {source=\"MONDO:equivalentTo\"} ! a comment")
+        );
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set("DOID:94"), result.keySet());
+    }
+
+    @Test
+    public void onlyASourceModifierNamesTheSource() throws IOException {
+        Path file = write(
+            term("MONDO:0000024", "a disease",
+                "xref: DOID:95 {not_source=\"MONDO:equivalentTo\"}",
+                "xref: DOID:96 {x:source=\"MONDO:equivalentTo\"}",
+                "xref: DOID:97 {other=\"x\", source=\"MONDO:equivalentTo\"}")
+        );
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set("DOID:97"), result.keySet());
+    }
+
+    @Test
+    public void aLaterIsObsoleteFalseDoesNotRevive() throws IOException {
+        Path file = write(
+            term("MONDO:0000025", "a disease",
+                "is_obsolete: true",
+                "is_obsolete: false",
+                "xref: DOID:98 {source=\"MONDO:equivalentTo\"}")
+        );
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertTrue(result.isEmpty(), "got " + result);
+    }
+
+    @Test
     public void readsWindowsLineEndings() throws IOException {
         Path file = write(term("MONDO:0000021", "a disease", "xref: DOID:80 {source=\"MONDO:equivalentTo\"}")
             .replace("\n", "\r\n"));
