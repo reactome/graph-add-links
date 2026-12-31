@@ -221,20 +221,23 @@ the 9 ZINC resources) refuse an empty result; about 40 processors do not.
 `OtherIdentifiersFileProcessor` only logs and skips (its zero-row check is at download
 time, in `EnsEMBLBioMartFileWriter`). Every resource's insertion goes through one path in
 `Main.getIdentifierCreator`: build the processor, call `getSourceToResourceIdentifiers()`
-(or, for OtherIdentifiers, `getSpeciesToUniProtToOtherIdentifiers()`), and pass the map
-to the creator, which writes then inserts.
+(or, for OtherIdentifiers, `getSpeciesToUniProtToOtherIdentifiers()`, and for EnsEMBLGene,
+EnsEMBLTranscript and EnsEMBLPeptide, `getSpeciesToUniProtToEnsEMBLIdentifiers()`, since
+#57; those processors refuse `getSourceToResourceIdentifiers()`), and pass the map to the
+creator, which writes then inserts.
 
 **Decision**: one check on that path, after the map is built and before the creator is
 made: count the **source-to-resource identifier pairs** (the sum of the set sizes; for
-OtherIdentifiers, summed over species) and refuse when the count is 0 (FR-021) or below
-the resource's minimum (FR-022), naming the resource, its local files, the count and
-the minimum. Nothing is inserted for a refused resource, because the creator is never
-made. The existing per-processor checks stay: they fail earlier with more specific
-messages.
+OtherIdentifiers and the three EnsEMBL resources, summed over species) and refuse when
+the count is 0 (FR-021) or below the resource's minimum (FR-022), naming the resource,
+its local files, the count and the minimum. Nothing is inserted for a refused resource,
+because the creator is never made. The existing per-processor checks stay: they fail
+earlier with more specific messages.
 
 **Alternatives**: adding the check to each of ~40 processors: more code, more tests,
 and easy to miss in a new resource. A default method on `FileProcessor`: OtherIdentifiers
-does not use the common map, and processors do not know their resource's name.
+and the three EnsEMBL resources do not use the common map, and processors do not know
+their resource's name.
 
 ## R11. Where the minimum lives and how it is set (FR-022, clarification)
 

@@ -25,9 +25,10 @@ resource with a configuration error (it never defaults).
 
 Computed, not stored. For a resource's processed file, the number of
 (source identifier, resource identifier) pairs: the sum of the sizes of the sets in
-`getSourceToResourceIdentifiers()`; for OtherIdentifiers, the same summed over every
-species. It counts what the file maps, before the creator filters anything against the
-graph database.
+`getSourceToResourceIdentifiers()`; for OtherIdentifiers and for EnsEMBLGene,
+EnsEMBLTranscript and EnsEMBLPeptide (whose processors give their mapping only per
+species, since #57), the same summed over every species. It counts what the file maps,
+before the creator filters anything against the graph database.
 
 | Count | Outcome |
 |---|---|
