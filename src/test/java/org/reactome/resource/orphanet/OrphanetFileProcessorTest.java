@@ -156,6 +156,17 @@ public class OrphanetFileProcessorTest {
             () -> new OrphanetFileProcessor(file).getSourceToResourceIdentifiers());
     }
 
+    @Test
+    public void refusesAFileDeclaringAnExternalEntity() throws IOException {
+        Path secret = Files.write(tempDir.resolve("secret.txt"), "Q99999".getBytes(StandardCharsets.UTF_8));
+        Path file = writeRaw("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            + "<!DOCTYPE NJDBOR [<!ENTITY x SYSTEM \"" + secret.toUri() + "\">]>\n"
+            + "<NJDBOR><DisorderList count=\"1\">" + disorder(gene("AK9", ref("Reactome", "&x;")))
+            + "</DisorderList></NJDBOR>");
+
+        assertThrows(RuntimeException.class, () -> processor(file).getSourceToResourceIdentifiers());
+    }
+
     /** A processor that accepts any file mapping at least one pair, for tests of the mapping itself. */
     private static OrphanetFileProcessor processor(Path file) {
         return new OrphanetFileProcessor(file, 1);

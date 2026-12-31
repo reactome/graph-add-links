@@ -14,6 +14,7 @@ import java.nio.file.Paths;
 import java.util.*;
 
 import static org.reactome.utils.FileUtils.unzipFile;
+import static org.reactome.utils.XMLUtils.newSecureTransformerFactory;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -21,6 +22,9 @@ import static org.reactome.utils.FileUtils.unzipFile;
  */
 public class HMDBMetaboliteFileProcessor implements FileProcessor {
     private static final Logger logger = LogManager.getLogger();
+
+    /** The name of the XML file in HMDB's metabolites archive. */
+    static final String ZIP_ENTRY_NAME = "hmdb_metabolites.xml";
 
     private Path filePath;
     private Map<String, Set<String>> chEBIToResourceIdentifiers;
@@ -32,7 +36,7 @@ public class HMDBMetaboliteFileProcessor implements FileProcessor {
     @Override
     public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
         if (chEBIToResourceIdentifiers == null || chEBIToResourceIdentifiers.isEmpty()) {
-            unzipFile(getFilePath());
+            unzipFile(getFilePath(), ZIP_ENTRY_NAME);
             transformHMDBMetaboliteXML();
 
             this.chEBIToResourceIdentifiers = new HashMap<>();
@@ -55,26 +59,8 @@ public class HMDBMetaboliteFileProcessor implements FileProcessor {
         return this.chEBIToResourceIdentifiers;
     }
 
-//    private void unzipHMDBMetaboliteXMLFile() throws IOException {
-//        byte[] buffer = new byte[1024];
-//        ZipInputStream zipInputStream = new ZipInputStream(new FileInputStream(getFilePath().toString()));
-//        ZipEntry zipEntry = zipInputStream.getNextEntry();
-//        while (zipEntry != null) {
-//            File newFile = new File(getFilePath().getParent().toFile(), zipEntry.getName());
-//            FileOutputStream fileOutputStream = new FileOutputStream(newFile);
-//            int len;
-//            while ((len = zipInputStream.read(buffer)) > 0) {
-//                fileOutputStream.write(buffer, 0, len);
-//            }
-//            fileOutputStream.close();
-//            zipEntry = zipInputStream.getNextEntry();
-//        }
-//        zipInputStream.closeEntry();
-//        zipInputStream.close();
-//    }
-
     private void transformHMDBMetaboliteXML() {
-        TransformerFactory factory = TransformerFactory.newInstance();
+        TransformerFactory factory = newSecureTransformerFactory();
 
         Source source = new StreamSource(this.getClass().getClassLoader().getResourceAsStream(
             "xml_transformers/hmdb_metabolites_transform.xsl"));
@@ -95,8 +81,7 @@ public class HMDBMetaboliteFileProcessor implements FileProcessor {
     }
 
     private Path getUnzippedFilePath() {
-        String unzippedFilePathAsString = getFilePath().toString().replace(".zip",".xml");
-        return Paths.get(unzippedFilePathAsString);
+        return getFilePath().resolveSibling(ZIP_ENTRY_NAME);
     }
 
     private Path getFilePath() {

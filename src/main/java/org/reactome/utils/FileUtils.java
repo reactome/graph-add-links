@@ -6,7 +6,10 @@ import org.apache.commons.csv.CSVParser;
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -17,43 +20,79 @@ import java.util.zip.ZipInputStream;
  */
 public class FileUtils {
 
-    public static void unzipFile(Path filePath) throws IOException {
-        if (filePath.toString().endsWith(".gz")) {
-            gunzipFile(filePath);
-            return;
+    /**
+     * Extracts every file of a zip archive into the folder holding the archive.
+     *
+     * @return the paths of the extracted files, in the order of the archive
+     * @throws IOException if the file is not a zip archive or holds no entry, or an entry's path would leave the
+     * archive's folder (zip-slip)
+     */
+    public static List<Path> unzipFile(Path zipFilePath) throws IOException {
+        Path folder = zipFilePath.toAbsolutePath().getParent().normalize();
+        List<Path> extractedFiles = new ArrayList<>();
+        boolean anyEntry = false;
+
+        try (ZipInputStream zipInputStream = new ZipInputStream(Files.newInputStream(zipFilePath))) {
+            ZipEntry zipEntry;
+            while ((zipEntry = zipInputStream.getNextEntry()) != null) {
+                anyEntry = true;
+                Path target = folder.resolve(zipEntry.getName()).normalize();
+                if (!target.startsWith(folder)) {
+                    throw new IOException("Refusing zip entry '" + zipEntry.getName() + "' of " + zipFilePath
+                        + ": its path is outside " + folder);
+                }
+
+                if (zipEntry.isDirectory()) {
+                    Files.createDirectories(target);
+                } else {
+                    Files.createDirectories(target.getParent());
+                    Files.copy(zipInputStream, target, StandardCopyOption.REPLACE_EXISTING);
+                    extractedFiles.add(target);
+                }
+            }
         }
 
-        byte[] buffer = new byte[1024];
-        ZipInputStream zipInputStream = new ZipInputStream(new FileInputStream(filePath.toString()));
-        ZipEntry zipEntry = zipInputStream.getNextEntry();
-        while (zipEntry != null) {
-            File newFile = new File(filePath.getParent().toFile(), zipEntry.getName());
-            FileOutputStream fileOutputStream = new FileOutputStream(newFile);
-            int len;
-            while ((len = zipInputStream.read(buffer)) > 0) {
-                fileOutputStream.write(buffer, 0, len);
-            }
-            fileOutputStream.close();
-            zipEntry = zipInputStream.getNextEntry();
+        if (!anyEntry) {
+            throw new IOException("No entry could be read from " + zipFilePath + "; is it a zip archive?");
         }
-        zipInputStream.closeEntry();
-        zipInputStream.close();
+        return extractedFiles;
     }
 
-    public static void gunzipFile(Path filePath) throws IOException {
-        if (filePath.toString().endsWith(".gz")) {
-            byte[] buffer = new byte[1024];
+    /**
+     * Extracts a zip archive into the folder holding it, as {@link #unzipFile(Path)} does, and checks that it held
+     * the expected file.
+     *
+     * @return the path of the extracted expected file
+     * @throws IOException as {@link #unzipFile(Path)} does, or if the archive has no file named expectedEntryName
+     */
+    public static Path unzipFile(Path zipFilePath, String expectedEntryName) throws IOException {
+        List<Path> extractedFiles = unzipFile(zipFilePath);
+        Path expectedFile = zipFilePath.toAbsolutePath().getParent().normalize().resolve(expectedEntryName).normalize();
+        if (!extractedFiles.contains(expectedFile)) {
+            throw new IOException(zipFilePath + " has no entry named '" + expectedEntryName + "' (it has "
+                + extractedFiles.stream().map(path -> path.getFileName().toString()).collect(Collectors.toList())
+                + "); has the archive's layout changed?");
+        }
+        return expectedFile;
+    }
 
-            GZIPInputStream gzipInputStream = new GZIPInputStream(Files.newInputStream(filePath));
-            OutputStream outputStream = Files.newOutputStream(getPathWithoutZipExtension(filePath));
-            int len;
-            while ((len = gzipInputStream.read(buffer)) > 0) {
-                outputStream.write(buffer, 0, len);
-            }
-            outputStream.close();
-            gzipInputStream.close();
+    /**
+     * Decompresses a gzip file next to it, under its name without the final ".gz".
+     *
+     * @return the path of the decompressed file
+     * @throws IllegalArgumentException if the file's name does not end in ".gz"
+     * @throws IOException if the file is not in gzip format or cannot be read or written
+     */
+    public static Path gunzipFile(Path filePath) throws IOException {
+        if (!filePath.getFileName().toString().endsWith(".gz")) {
+            throw new IllegalArgumentException("Not a .gz file: " + filePath);
         }
 
+        Path outputPath = getPathWithoutZipExtension(filePath);
+        try (GZIPInputStream gzipInputStream = new GZIPInputStream(Files.newInputStream(filePath))) {
+            Files.copy(gzipInputStream, outputPath, StandardCopyOption.REPLACE_EXISTING);
+        }
+        return outputPath;
     }
 
     public static CSVParser getCSVParser(Path csvFilePath) throws IOException {
@@ -70,13 +109,16 @@ public class FileUtils {
         );
     }
 
+    /**
+     * @return the path with a final ".gz" or ".zip" removed from its file name, or the path itself if its file name
+     * ends in neither
+     */
     public static Path getPathWithoutZipExtension(Path filePath) {
-        if (filePath.toString().endsWith(".gz")) {
-            return Paths.get(filePath.toString().replace(".gz", ""));
-        }
-
-        if (filePath.toString().endsWith(".zip")) {
-            return Paths.get(filePath.toString().replace(".zip", ""));
+        String fileName = filePath.getFileName().toString();
+        for (String extension : new String[] {".gz", ".zip"}) {
+            if (fileName.endsWith(extension)) {
+                return filePath.resolveSibling(fileName.substring(0, fileName.length() - extension.length()));
+            }
         }
         return filePath;
     }

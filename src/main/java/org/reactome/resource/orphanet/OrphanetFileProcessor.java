@@ -15,6 +15,8 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import static org.reactome.utils.XMLUtils.newSecureTransformerFactory;
+
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  *         Created 11/20/2023
@@ -76,7 +78,7 @@ public class OrphanetFileProcessor implements FileProcessor {
     }
 
     private void transformOrphanetXML() {
-        TransformerFactory factory = TransformerFactory.newInstance();
+        TransformerFactory factory = newSecureTransformerFactory();
 
         Source source = new StreamSource(this.getClass().getClassLoader().getResourceAsStream(
             "xml_transformers/orphanet_transform.xsl"));

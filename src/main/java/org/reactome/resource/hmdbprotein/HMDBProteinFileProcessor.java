@@ -12,6 +12,7 @@ import java.nio.file.Paths;
 import java.util.*;
 
 import static org.reactome.utils.FileUtils.unzipFile;
+import static org.reactome.utils.XMLUtils.newSecureTransformerFactory;
 import static org.reactome.utils.UniProtUtils.isValidUniProtId;
 
 /**
@@ -19,6 +20,9 @@ import static org.reactome.utils.UniProtUtils.isValidUniProtId;
  *         Created 11/20/2023
  */
 public class HMDBProteinFileProcessor implements FileProcessor {
+    /** The name of the XML file in HMDB's proteins archive. */
+    static final String ZIP_ENTRY_NAME = "hmdb_proteins.xml";
+
     private Path filePath;
     private Map<String, Set<String>> uniProtToResourceIdentifiers;
 
@@ -28,7 +32,7 @@ public class HMDBProteinFileProcessor implements FileProcessor {
 
     @Override
     public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
-        unzipFile(getFilePath());
+        unzipFile(getFilePath(), ZIP_ENTRY_NAME);
         transformHMDBProteinXML();
 
         if (uniProtToResourceIdentifiers == null || uniProtToResourceIdentifiers.isEmpty()) {
@@ -53,7 +57,7 @@ public class HMDBProteinFileProcessor implements FileProcessor {
     }
 
     private void transformHMDBProteinXML() {
-        TransformerFactory factory = TransformerFactory.newInstance();
+        TransformerFactory factory = newSecureTransformerFactory();
 
         Source source = new StreamSource(this.getClass().getClassLoader().getResourceAsStream(
             "xml_transformers/hmdb_protein_transform.xsl"));
@@ -74,8 +78,7 @@ public class HMDBProteinFileProcessor implements FileProcessor {
     }
 
     private Path getUnzippedFilePath() {
-        String unzippedFilePathAsString = getFilePath().toString().replace(".zip",".xml");
-        return Paths.get(unzippedFilePathAsString);
+        return getFilePath().resolveSibling(ZIP_ENTRY_NAME);
     }
 
     private Path getFilePath() {

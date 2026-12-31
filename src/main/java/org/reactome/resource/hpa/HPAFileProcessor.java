@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.*;
 
 import static org.reactome.utils.FileUtils.unzipFile;
@@ -17,6 +16,9 @@ import static org.reactome.utils.UniProtUtils.isValidUniProtId;
  *         Created 11/20/2023
  */
 public class HPAFileProcessor implements FileProcessor {
+    /** The name of the TSV file in HPA's archive. */
+    static final String ZIP_ENTRY_NAME = "proteinatlas.tsv";
+
     private Path filePath;
     private Map<String, Set<String>> uniProtToResourceIdentifiers;
 
@@ -26,7 +28,7 @@ public class HPAFileProcessor implements FileProcessor {
 
     @Override
     public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
-        unzipFile(getFilePath());
+        unzipFile(getFilePath(), ZIP_ENTRY_NAME);
 
         if (uniProtToResourceIdentifiers == null || uniProtToResourceIdentifiers.isEmpty()) {
             this.uniProtToResourceIdentifiers = new HashMap<>();
@@ -52,8 +54,7 @@ public class HPAFileProcessor implements FileProcessor {
     }
 
     private Path getUnzippedFilePath() {
-        String unzippedFilePathAsString = getFilePath().toString().replace(".zip","");
-        return Paths.get(unzippedFilePathAsString);
+        return getFilePath().resolveSibling(ZIP_ENTRY_NAME);
     }
 
     private boolean noneEmpty(String ...identifiers) {
