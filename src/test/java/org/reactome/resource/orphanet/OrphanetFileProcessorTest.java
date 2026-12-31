@@ -170,6 +170,29 @@ public class OrphanetFileProcessorTest {
             tempDir.resolve("en_product6.xml.transformed.csv"));
     }
 
+    @Test
+    public void refusesAFileWithAnExternalDTD() throws IOException {
+        Path dtd = Files.write(tempDir.resolve("evil.dtd"),
+            ("<!ENTITY x \"" + SECRET + "\">").getBytes(StandardCharsets.UTF_8));
+        Path file = writeRaw("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            + "<!DOCTYPE NJDBOR SYSTEM \"" + dtd.toUri() + "\">\n"
+            + "<NJDBOR><DisorderList count=\"1\">" + disorder(gene("AK9", ref("Reactome", "Q5TCS8")))
+            + "</DisorderList></NJDBOR>");
+
+        assertExternalEntityRefused(() -> processor(file).getSourceToResourceIdentifiers(),
+            tempDir.resolve("en_product6.xml.transformed.csv"));
+    }
+
+    @Test
+    public void readsAFileWhoseDoctypeHasOnlyInternalDeclarations() throws IOException {
+        Path file = writeRaw("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            + "<!DOCTYPE NJDBOR [<!ENTITY symbol \"AK9\">]>\n"
+            + "<NJDBOR><DisorderList count=\"1\">" + disorder(gene("&symbol;", ref("Reactome", "Q5TCS8")))
+            + "</DisorderList></NJDBOR>");
+
+        assertEquals(set("AK9"), processor(file).getSourceToResourceIdentifiers().get("Q5TCS8"));
+    }
+
     /** A processor that accepts any file mapping at least one pair, for tests of the mapping itself. */
     private static OrphanetFileProcessor processor(Path file) {
         return new OrphanetFileProcessor(file, 1);

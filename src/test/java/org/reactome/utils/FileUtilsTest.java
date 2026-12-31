@@ -161,6 +161,29 @@ public class FileUtilsTest {
     }
 
     @Test
+    public void unzipFileRefusesAnArchiveCutOffInsideTheExpectedEntry() throws IOException {
+        StringBuilder content = new StringBuilder();
+        for (int i = 0; i < 20000; i++) {
+            content.append("HMDB").append(i).append('\t').append(i * 7919 % 100003).append('\n');
+        }
+        Path archive = zip(tempDir.resolve("a.zip"), "data.tsv", content.toString());
+        byte[] bytes = Files.readAllBytes(archive);
+        Files.write(archive, Arrays.copyOf(bytes, bytes.length / 2));
+
+        assertThrows(IOException.class, () -> FileUtils.unzipFile(archive, "data.tsv"));
+    }
+
+    @Test
+    public void unzipFileEscapesControlCharactersOfEntryNamesInItsMessage() throws IOException {
+        Path archive = zip(tempDir.resolve("a.zip"), "x\nFORGED LOG LINE", "x");
+
+        IOException e = assertThrows(IOException.class, () -> FileUtils.unzipFile(archive, "data.tsv"));
+
+        assertFalse(e.getMessage().contains("\n"), e.getMessage());
+        assertTrue(e.getMessage().contains("x\\u000aFORGED LOG LINE"), e.getMessage());
+    }
+
+    @Test
     public void gunzipFileWritesTheFileWithoutItsSuffixAndReturnsIt() throws IOException {
         Path archive = gzip(tempDir.resolve("data.csv.gz"), "a,b");
 

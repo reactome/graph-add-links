@@ -50,7 +50,7 @@ public class FileUtils {
             ZipEntry zipEntry;
             while ((zipEntry = zipInputStream.getNextEntry()) != null) {
                 if (!zipEntry.getName().equals(expectedEntryName) || zipEntry.isDirectory()) {
-                    otherEntryNames.add(zipEntry.getName());
+                    otherEntryNames.add(printable(zipEntry.getName()));
                     continue;
                 }
                 if (found) {
@@ -63,7 +63,8 @@ public class FileUtils {
         }
 
         if (!found && otherEntryNames.isEmpty()) {
-            throw new IOException("No entry could be read from " + zipFilePath + "; is it a zip archive?");
+            throw new IOException("No entry could be read from " + zipFilePath + "; is it a zip archive"
+                + " (with nothing before its first entry, as a self-extracting archive would have)?");
         }
         if (!found) {
             throw new IOException(zipFilePath + " has no entry named '" + expectedEntryName + "' (it has "
@@ -73,6 +74,19 @@ public class FileUtils {
             logger.warn("Skipped entries {} of {}: only '{}' is read", otherEntryNames, zipFilePath, expectedEntryName);
         }
         return target;
+    }
+
+    /** @return the name with control characters escaped, so a name from a downloaded archive can't forge log lines */
+    private static String printable(String name) {
+        StringBuilder printable = new StringBuilder();
+        for (char character : name.toCharArray()) {
+            if (Character.isISOControl(character)) {
+                printable.append(String.format("\\u%04x", (int) character));
+            } else {
+                printable.append(character);
+            }
+        }
+        return printable.toString();
     }
 
     /**
