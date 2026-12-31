@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -139,6 +140,16 @@ public class ReferenceCreatorTest {
 
         assertThat(identifiers(bySource.get(1L)), contains("0004992"));
         assertThat(identifiers(bySource.get(2L)), contains("0002544"));
+    }
+
+    @Test
+    public void nullSourceNodesAreRefusedWithTheResourceName() {
+        TestReferenceCreator creator = new TestReferenceCreator(
+            "TestResource", Collections.emptyMap(), null, mockReferenceDatabase, tempDir);
+
+        IllegalStateException e = assertThrows(IllegalStateException.class, creator::writeCSV);
+
+        assertThat(e.getMessage(), containsString("TestResource"));
     }
 
     private static List<? extends IdentifierNode> mondoFor(IdentifierNode source) {
