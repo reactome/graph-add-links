@@ -70,7 +70,8 @@ public class PharmacoDBFileProcessor implements FileProcessor {
         if (guideToPharmacology2PharmacoDB.isEmpty()) {
             throw new IllegalStateException("PharmacoDB: none of the " + guideToPharmacology2PubChem.size() +
                 " Guide to Pharmacology ligands with a PubChem CID matched any of the " + pubChem2PharmacoDB.size() +
-                " PubChem CIDs of present PharmacoDB compounds; check both files' formats");
+                " PubChem CIDs of present PharmacoDB compounds; check the formats of " + getGuideToPharmacologyFilePath() +
+                " and " + getPharmacoDBMappingFilePath());
         }
         return guideToPharmacology2PharmacoDB;
     }
@@ -123,7 +124,7 @@ public class PharmacoDBFileProcessor implements FileProcessor {
         pubChem2PharmacoDB.forEach((pubChemId, pharmacoDBIds) -> {
             if (pharmacoDBIds.size() > 1) {
                 logger.warn("PharmacoDB: PubChem CID " + pubChemId + " is shared by " + pharmacoDBIds.size() +
-                    " compounds " + pharmacoDBIds + "; ligands with this CID are linked to all of them");
+                    " compounds " + pharmacoDBIds + "; a ligand with this CID is linked to all of them");
             }
         });
         cidCounts.log("PharmacoDB", pubChem2PharmacoDB.size() + " PubChem CIDs with a present compound",
@@ -157,7 +158,7 @@ public class PharmacoDBFileProcessor implements FileProcessor {
      * and logs the counts, with a warning and an example when some are malformed: a changed CID format would
      * otherwise just look like CIDs that are missing.
      */
-    private static class CIDCounts {
+    static class CIDCounts {
         private int missing;
         private int malformed;
         private String malformedExample;
@@ -175,6 +176,14 @@ public class PharmacoDBFileProcessor implements FileProcessor {
                 }
             }
             return false;
+        }
+
+        int getMissing() {
+            return missing;
+        }
+
+        int getMalformed() {
+            return malformed;
         }
 
         void log(String fileName, String validDescription, String rowDescription) {

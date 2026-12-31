@@ -155,6 +155,8 @@ public class PharmacoDBFileProcessorTest {
                 compound("Erlotinib", "176871.0", "PDBC00001", "Present")
         ));
         assertTrue(e.getMessage().contains("matched"), e.getMessage());
+        assertTrue(e.getMessage().contains("gtp-ligands.csv"), e.getMessage());
+        assertTrue(e.getMessage().contains("pharmacodb_drugs_with_ids.csv"), e.getMessage());
     }
 
     @Test
@@ -166,6 +168,18 @@ public class PharmacoDBFileProcessorTest {
             "404: Not Found\n"
         ));
         assertTrue(e.getMessage().contains("PharmacoDB.status"), e.getMessage());
+    }
+
+    @Test
+    public void malformedCIDsAreCountedApartFromMissingOnes() {
+        // Malformed ones are warned about: they suggest a changed format rather than a compound without a CID.
+        PharmacoDBFileProcessor.CIDCounts cidCounts = new PharmacoDBFileProcessor.CIDCounts();
+        for (String pubChemId : Arrays.asList("176871", "", "NA", "na", "176871.0", "CID176871", "123;456")) {
+            cidCounts.isValid(pubChemId);
+        }
+
+        assertEquals(3, cidCounts.getMissing());
+        assertEquals(3, cidCounts.getMalformed());
     }
 
     private Map<String, Set<String>> process(String gtoPdbContent, String pharmacoDBContent) throws IOException {
