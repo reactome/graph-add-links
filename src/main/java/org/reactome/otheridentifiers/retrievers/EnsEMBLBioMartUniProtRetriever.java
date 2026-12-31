@@ -22,9 +22,24 @@ public class EnsEMBLBioMartUniProtRetriever extends SingleRetriever {
     public void downloadFile() throws IOException {
         try (EnsEMBLBioMartFileWriter fileWriter = new EnsEMBLBioMartFileWriter(getDownloadable().getLocalFilePath())) {
             for (String uniProtSearchTerm : getDownloadable().getSearchTerms()) {
-                fileWriter.writeRows(queryBioMart(getDownloadable().getSpecies(), uniProtSearchTerm));
+                List<String> rows = queryBioMart(getDownloadable().getSpecies(), uniProtSearchTerm);
+                validateRows(getDownloadable().getSpecies(), uniProtSearchTerm, rows);
+                fileWriter.writeRows(rows);
             }
             fileWriter.save();
+        }
+    }
+
+    private void validateRows(String bioMartSpeciesName, String searchTerm, List<String> rows) throws IOException {
+        for (String row : rows) {
+            try {
+                EnsEMBLBioMartUtils.validateUniProtRow(row, 0, 1, 2);
+            } catch (IllegalArgumentException e) {
+                throw new IOException(
+                    "EnsEMBL BioMart query " + bioMartSpeciesName + "_gene_ensembl/" + searchTerm + " " +
+                    e.getMessage(), e
+                );
+            }
         }
     }
 
