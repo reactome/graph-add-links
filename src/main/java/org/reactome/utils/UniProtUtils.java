@@ -1,6 +1,5 @@
 package org.reactome.utils;
 
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -8,11 +7,12 @@ import java.util.regex.Pattern;
  *         Created 2/6/2024
  */
 public class UniProtUtils {
-    public static boolean isValidUniProtId(String uniprotId) {
-        // From https://www.uniprot.org/help/accession_numbers
-        Pattern validUniProtPattern = Pattern.compile("^[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2}$");
-        Matcher validUniProtMatcher = validUniProtPattern.matcher(uniprotId);
+    // Accession formats from https://www.uniprot.org/help/accession_numbers.
+    private static final Pattern VALID_UNIPROT_ID = Pattern.compile(
+        "(?:[OPQ][0-9][A-Z0-9]{3}[0-9]|" +
+        "[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})");
 
-        return validUniProtMatcher.find();
+    public static boolean isValidUniProtId(String uniprotId) {
+        return VALID_UNIPROT_ID.matcher(uniprotId).matches();
     }
 }

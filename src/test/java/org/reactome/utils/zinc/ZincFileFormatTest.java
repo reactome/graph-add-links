@@ -49,7 +49,7 @@ public class ZincFileFormatTest {
 
     @Test
     public void uniProtListRefusesLineThatOnlyStartsOrEndsWithAnAccession() {
-        // Lines UniProtUtils.isValidUniProtId accepts on its own
+        // A line with extra text around an accession is not a valid list.
         assertFalse(ZincFileFormat.ORTHOLOG_UNIPROT_LIST.matches(bytes("O43451,MGA_HUMAN\r\n")));
         assertFalse(ZincFileFormat.ORTHOLOG_UNIPROT_LIST.matches(bytes("P12345 Internal Server Error\n")));
         assertFalse(ZincFileFormat.ORTHOLOG_UNIPROT_LIST.matches(bytes("Error code A0A023\n")));
