@@ -129,6 +129,32 @@ public class PharmacoDBFileProcessorTest {
     }
 
     @Test
+    public void theGtoPdbFileTrimsTheLigandIdAndCID() throws IOException {
+        Map<String, String> ligandToCID = processor(
+            GTOPDB_VERSION_LINE + GTOPDB_HEADER +
+                ligand(" 1 ", " 176871 "),
+            PHARMACODB_HEADER
+        ).processGuideToPharmacologyFile();
+
+        Map<String, String> expected = new HashMap<>();
+        expected.put("1", "176871");
+        assertEquals(expected, ligandToCID);
+    }
+
+    @Test
+    public void thePharmacoDBFileTrimsTheCIDIdAndStatus() throws IOException {
+        Map<String, Set<String>> cidToCompounds = processor(
+            GTOPDB_VERSION_LINE + GTOPDB_HEADER,
+            PHARMACODB_HEADER +
+                compound("Erlotinib", " 176871 ", " PDBC00001 ", " Present ")
+        ).processPharmacoDBFile();
+
+        Map<String, Set<String>> expected = new HashMap<>();
+        expected.put("176871", set("PDBC00001"));
+        assertEquals(expected, cidToCompounds);
+    }
+
+    @Test
     public void aPresentCompoundWhoseIdIsNotAPharmacoDBIdIsNotLinked() throws IOException {
         Map<String, Set<String>> result = process(
             GTOPDB_VERSION_LINE + GTOPDB_HEADER +
