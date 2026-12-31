@@ -158,7 +158,13 @@ public abstract class ReferenceCreator implements IdentifierCreator {
     }
 
     private Map<Long, List<? extends IdentifierNode>> createIdentifiers() {
-        return externalIdentifiersBySource(getIdentifierNodes(), this::fetchExternalIdentifiersForSourceIdentifierNode);
+        List<? extends IdentifierNode> sourceNodes = getIdentifierNodes();
+        if (sourceNodes == null) {
+            throw new IllegalStateException(
+                "Reference creator for " + getResourceName() + " returned null source identifier nodes"
+            );
+        }
+        return externalIdentifiersBySource(sourceNodes, this::fetchExternalIdentifiersForSourceIdentifierNode);
     }
 
     /**
