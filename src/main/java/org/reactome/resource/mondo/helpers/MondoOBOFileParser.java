@@ -90,7 +90,8 @@ public class MondoOBOFileParser {
 					String blockName = blockName(line);
 					boolean isTermBlock = blockName.equals("[Term]");
 					hasTermBlock |= isTermBlock;
-					// Only a whole, known block shows the terms before it are complete.
+					// Only a complete [Typedef] or [Instance] header line shows the terms before it
+					// are complete; the block it starts may itself be cut off.
 					hasBlockAfterLastTerm = !isTermBlock && BLOCKS_AFTER_TERMS.contains(blockName);
 					currentTerm = isTermBlock ? new MondoTerm() : null;
 				} else if (currentTerm != null) {

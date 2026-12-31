@@ -412,7 +412,7 @@ A resource changes its file format, or its server returns an empty answer or an 
 page with a success status (see #17 and #22). The file downloads without error, its
 processor finds nothing it recognises, and the resource is inserted with zero links;
 the run succeeds. This cost two releases of HGNC links (#24). HGNC, VGNC, COSMIC,
-Orphanet, ENZYME, ExplorEnz and six of the nine ZINC resources already refuse a file
+Orphanet, Mondo, ENZYME, ExplorEnz and six of the nine ZINC resources already refuse a file
 that maps nothing; about 40 other resources do not. After this
 change every resource refuses a file that maps nothing, and one that maps far fewer
 links than expected, and the run reports it as failed.

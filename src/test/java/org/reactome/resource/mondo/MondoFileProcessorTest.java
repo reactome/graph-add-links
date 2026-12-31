@@ -317,8 +317,13 @@ public class MondoFileProcessorTest {
     }
 
     @Test
-    public void refusesAFileCutOffAfterItsHeader() throws IOException {
+    public void refusesAFileWithNoTerms() throws IOException {
         assertRefused(write(), "no current MONDO term");
+    }
+
+    @Test
+    public void refusesAFileCutOffAfterItsHeader() throws IOException {
+        assertRefused(writeRaw(HEADER), "no current MONDO term");
     }
 
     @Test
@@ -339,8 +344,13 @@ public class MondoFileProcessorTest {
     public void refusesAFileCutOffInsideABlockHeader() throws IOException {
         String terms = term("MONDO:0000030", "a disease", "xref: DOID:4 {source=\"MONDO:equivalentTo\"}");
         for (String cut : Arrays.asList("[", "[T", "[Ter", "[Term", "[Typedef")) {
-            assertRefused(writeRaw(HEADER + "\n" + terms + "\n" + cut), "cut off");
+            assertRefused(writeRaw(HEADER + "\n" + terms + "\n" + cut), "no closing ']'");
         }
+    }
+
+    @Test
+    public void refusesAMalformedBlockHeaderInsideTheFile() throws IOException {
+        assertRefused(write(control(), "[Term\nid: MONDO:0000032\nname: malformed\n"), "no closing ']'");
     }
 
     @Test
