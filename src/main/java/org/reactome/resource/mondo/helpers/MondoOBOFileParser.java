@@ -17,16 +17,20 @@ import java.util.stream.Collectors;
 /**
  * Reads the current Mondo terms of mondo.obo.
  *
- * Only {@code [Term]} blocks whose id is a MONDO id are kept: any other block header
- * ({@code [Typedef]}, {@code [Instance]}) ends the current term and its lines are skipped,
- * and the terms mondo.obo imports from other ontologies (CHEBI, GO, genes, ...) are skipped.
- * Terms marked {@code is_obsolete: true} are skipped.
+ * Only {@code [Term]} blocks whose id is a MONDO id ({@code MONDO:} and seven digits) are kept.
+ * Any line starting with {@code [} is a block header: it ends the current term, and the lines
+ * of a block other than {@code [Term]} ({@code [Typedef]}, {@code [Instance]}) are skipped.
+ * The terms mondo.obo imports from other ontologies (CHEBI, GO, genes, ...) are skipped, as are
+ * terms marked {@code is_obsolete: true} and terms with more than one {@code id:} line.
+ * Trailing modifiers ({@code {...}}) and comments ({@code ! ...}) are ignored on {@code id:}
+ * and {@code is_obsolete:} lines and on block headers.
  *
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  * Created 7/25/2025
  */
 public class MondoOBOFileParser {
 	private static final String MONDO_PREFIX = "MONDO:";
+	private static final Pattern MONDO_ID = Pattern.compile("MONDO:\\d{7}");
 
 	private Path filePath;
 
@@ -48,7 +52,7 @@ public class MondoOBOFileParser {
 				if (isBlockHeader(line)) {
 					addIfCurrentMondoTerm(terms, currentTerm);
 					// Lines of a block other than [Term] (e.g. [Typedef]) belong to no term.
-					currentTerm = line.equals("[Term]") ? new MondoTerm() : null;
+					currentTerm = blockName(line).equals("[Term]") ? new MondoTerm() : null;
 				} else if (currentTerm != null) {
 					parseTermLine(currentTerm, line);
 				}
@@ -59,24 +63,33 @@ public class MondoOBOFileParser {
 	}
 
 	private static boolean isBlockHeader(String line) {
-		return line.startsWith("[") && line.endsWith("]");
+		return line.startsWith("[");
+	}
+
+	/**
+	 * @return The header up to its closing bracket, e.g. "[Term]" for "[Term] ! a comment"
+	 */
+	private static String blockName(String header) {
+		int end = header.indexOf(']');
+		return end >= 0 ? header.substring(0, end + 1) : header;
 	}
 
 	private static void addIfCurrentMondoTerm(List<MondoTerm> terms, MondoTerm term) {
-		if (term != null && term.isMondoTerm() && term.getName() != null && !term.isObsolete()) {
+		if (term != null && term.isMondoTerm() && !term.hasDuplicateId() && term.getName() != null &&
+			!term.isObsolete()) {
 			terms.add(term);
 		}
 	}
 
 	private static void parseTermLine(MondoTerm term, String line) {
 		if (line.startsWith("id:")) {
-			term.setRawId(valueOf(line, "id:"));
+			term.setRawId(firstToken(valueOf(line, "id:")));
 		} else if (line.startsWith("name:")) {
 			term.setName(valueOf(line, "name:"));
 		} else if (line.startsWith("def:")) {
 			term.setDef(valueOf(line, "def:"));
 		} else if (line.startsWith("is_obsolete:")) {
-			term.setObsolete(valueOf(line, "is_obsolete:").equals("true"));
+			term.setObsolete(firstToken(valueOf(line, "is_obsolete:")).equals("true"));
 		} else if (line.startsWith("xref:")) {
 			term.addXRef(MondoXRef.parse(valueOf(line, "xref:")));
 		}
@@ -84,6 +97,15 @@ public class MondoOBOFileParser {
 
 	private static String valueOf(String line, String tag) {
 		return line.substring(tag.length()).trim();
+	}
+
+	/**
+	 * @return The value without a trailing modifier ({...}) or comment (! ...): the values
+	 * read through this (an id, a boolean) contain no whitespace.
+	 */
+	private static String firstToken(String value) {
+		String token = value.split("[\\s{!]", 2)[0];
+		return token;
 	}
 
 	private Path getFilePath() {
@@ -95,6 +117,7 @@ public class MondoOBOFileParser {
 		private String name;
 		private String def;
 		private boolean obsolete;
+		private boolean duplicateId;
 		private List<MondoXRef> xrefs = new ArrayList<>();
 
 		@Override
@@ -148,10 +171,17 @@ public class MondoOBOFileParser {
 		}
 
 		private boolean isMondoTerm() {
-			return this.rawId != null && this.rawId.startsWith(MONDO_PREFIX);
+			return this.rawId != null && MONDO_ID.matcher(this.rawId).matches();
+		}
+
+		private boolean hasDuplicateId() {
+			return this.duplicateId;
 		}
 
 		private void setRawId(String rawId) {
+			if (this.rawId != null) {
+				this.duplicateId = true;
+			}
 			this.rawId = rawId;
 		}
 
@@ -176,7 +206,7 @@ public class MondoOBOFileParser {
 	 * One xref line's value, e.g. {@code DOID:162 {source="MONDO:equivalentTo", source="EFO:0000311"}}.
 	 */
 	static class MondoXRef {
-		private static final Pattern SOURCE = Pattern.compile("source=\"([^\"]*)\"");
+		private static final Pattern SOURCE = Pattern.compile("source\\s*=\\s*\"([^\"]*)\"");
 		private static final Set<String> EQUIVALENCE_SOURCES = new HashSet<>(Arrays.asList(
 			"MONDO:equivalentTo",
 			"MONDO:equivalentObsolete"
@@ -191,9 +221,8 @@ public class MondoOBOFileParser {
 		}
 
 		static MondoXRef parse(String value) {
-			int qualifierStart = value.indexOf('{');
-			String identifierPart = qualifierStart >= 0 ? value.substring(0, qualifierStart) : value;
-			String identifier = identifierPart.trim().split("\\s+")[0];
+			String identifier = value.split("[\\s{!]", 2)[0];
+			int qualifierStart = value.indexOf('{', afterDescription(value, identifier.length()));
 
 			Set<String> sources = new HashSet<>();
 			if (qualifierStart >= 0) {
@@ -206,6 +235,28 @@ public class MondoOBOFileParser {
 				}
 			}
 			return new MondoXRef(identifier, sources);
+		}
+
+		/**
+		 * @return The index just after the xref's optional quoted description, which may itself
+		 * contain '{' ({@code DOID:4 "a {b" {source=...}}), or {@code from} if it has none.
+		 */
+		private static int afterDescription(String value, int from) {
+			int i = from;
+			while (i < value.length() && Character.isWhitespace(value.charAt(i))) {
+				i++;
+			}
+			if (i >= value.length() || value.charAt(i) != '"') {
+				return from;
+			}
+			for (i = i + 1; i < value.length(); i++) {
+				if (value.charAt(i) == '\\') {
+					i++;
+				} else if (value.charAt(i) == '"') {
+					return i + 1;
+				}
+			}
+			return value.length();
 		}
 
 		String getIdentifier() {

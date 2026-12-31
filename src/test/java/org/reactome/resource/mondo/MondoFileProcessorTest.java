@@ -142,6 +142,93 @@ public class MondoFileProcessorTest {
         assertEquals(set("0000009", "0000010"), result.get("DOID:30"));
     }
 
+    @Test
+    public void aBlockHeaderWithACommentStillEndsTheCurrentTerm() throws IOException {
+        Path file = write(
+            term("MONDO:0000011", "first", "xref: DOID:40 {source=\"MONDO:equivalentTo\"}"),
+            "[Term] ! a comment\n" +
+            "id: MONDO:0000012\n" +
+            "name: second\n" +
+            "xref: DOID:41 {source=\"MONDO:equivalentTo\"}\n",
+            "[Typedef] ! a relation\n" +
+            "id: RO:0002573\n" +
+            "name: has modifier\n"
+        );
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set("0000011"), result.get("DOID:40"));
+        assertEquals(set("0000012"), result.get("DOID:41"));
+        assertEquals(set("DOID:40", "DOID:41"), result.keySet());
+    }
+
+    @Test
+    public void ignoresCommentsAndModifiersOnIdAndObsoleteLines() throws IOException {
+        Path file = write(
+            "[Term]\n" +
+            "id: MONDO:0000013 ! a disease\n" +
+            "name: a disease\n" +
+            "xref: DOID:50 {source=\"MONDO:equivalentTo\"} ! a comment\n",
+            "[Term]\n" +
+            "id: MONDO:0000014\n" +
+            "name: obsolete, with a comment\n" +
+            "is_obsolete: true ! a comment\n" +
+            "xref: DOID:51 {source=\"MONDO:equivalentTo\"}\n",
+            "[Term]\n" +
+            "id: MONDO:0000015\n" +
+            "name: obsolete, with a modifier\n" +
+            "is_obsolete: true {source=\"x\"}\n" +
+            "xref: DOID:52 {source=\"MONDO:equivalentTo\"}\n"
+        );
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set("0000013"), result.get("DOID:50"));
+        assertEquals(set("DOID:50"), result.keySet());
+    }
+
+    @Test
+    public void skipsATermWithMoreThanOneIdOrAMalformedId() throws IOException {
+        Path file = write(
+            "[Term]\n" +
+            "id: MONDO:0000016\n" +
+            "id: MONDO:0000017\n" +
+            "name: two ids\n" +
+            "xref: DOID:60 {source=\"MONDO:equivalentTo\"}\n",
+            term("MONDO:00018", "short id", "xref: DOID:61 {source=\"MONDO:equivalentTo\"}"),
+            term("MONDO:0000019", "fine", "xref: DOID:62 {source=\"MONDO:equivalentTo\"}")
+        );
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set("DOID:62"), result.keySet());
+    }
+
+    @Test
+    public void readsTheQualifierAfterADescriptionAndWithSpaces() throws IOException {
+        Path file = write(
+            term("MONDO:0000020", "a disease",
+                "xref: DOID:70 \"a {braced \\\" description\" {source=\"MONDO:equivalentTo\"}",
+                "xref: DOID:71 \"{source=\\\"MONDO:equivalentTo\\\"}\" {source=\"EFO:1\"}",
+                "xref: DOID:72 {source = \"MONDO:equivalentTo\"}",
+                "xref: DOID:73 {source=\"MONDO:obsoleteEquivalentObsolete\"}")
+        );
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set("DOID:70", "DOID:72"), result.keySet());
+    }
+
+    @Test
+    public void readsWindowsLineEndings() throws IOException {
+        Path file = write(term("MONDO:0000021", "a disease", "xref: DOID:80 {source=\"MONDO:equivalentTo\"}")
+            .replace("\n", "\r\n"));
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set("0000021"), result.get("DOID:80"));
+    }
+
     private static String term(String id, String name, String... lines) {
         StringBuilder block = new StringBuilder("[Term]\nid: " + id + "\nname: " + name + "\n");
         for (String line : lines) {
