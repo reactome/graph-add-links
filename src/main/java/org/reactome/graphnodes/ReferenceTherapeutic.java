@@ -10,17 +10,17 @@ import java.util.stream.Collectors;
  *         Created 12/6/2023
  */
 public class ReferenceTherapeutic extends IdentifierNode {
-    private static Set<ReferenceTherapeutic> referenceTherapeuticCache = new LinkedHashSet<>();
+    private static Map<String, ReferenceTherapeutic> referenceTherapeuticCache = new LinkedHashMap<>();
 
-    public static Map<String, ReferenceTherapeutic> fetchReferenceTherapeuticForGuideToPharmacologyIdentifiers(
+    public static synchronized Map<String, ReferenceTherapeutic> fetchReferenceTherapeuticForGuideToPharmacologyIdentifiers(
         Set<String> guideToPharmacologyIdentifiers) {
 
-        referenceTherapeuticCache.addAll(fetchNonCachedReferenceTherapeutics(guideToPharmacologyIdentifiers));
+        Set<String> unfetchedIdentifiers = getUnfetchedIdentifiers(guideToPharmacologyIdentifiers);
+        if (!unfetchedIdentifiers.isEmpty()) {
+            referenceTherapeuticCache.putAll(indexByIdentifier(queryReferenceTherapeutics(unfetchedIdentifiers)));
+        }
 
-        return referenceTherapeuticCache.stream().collect(Collectors.toMap(
-            rt -> rt.getIdentifier(),
-            rt -> rt
-        ));
+        return new LinkedHashMap<>(referenceTherapeuticCache);
     }
 
     public ReferenceTherapeutic(long dbId, String identifier) {
@@ -40,18 +40,38 @@ public class ReferenceTherapeutic extends IdentifierNode {
         return labels;
     }
 
-    private static Set<ReferenceTherapeutic> fetchNonCachedReferenceTherapeutics(Set<String> guideToPharmacologyIdentifiers) {
-        final List<String> cachedReferenceTherapeuticIdentifiers =
-            referenceTherapeuticCache.stream().map(rgp -> rgp.getIdentifier()).collect(Collectors.toList());
-
-        Set<String> unfetchedReferenceTherapeuticIdentifiers = new LinkedHashSet<>();
+    private static Set<String> getUnfetchedIdentifiers(Set<String> guideToPharmacologyIdentifiers) {
+        Objects.requireNonNull(guideToPharmacologyIdentifiers, "guideToPharmacologyIdentifiers must not be null");
+        Set<String> unfetchedIdentifiers = new LinkedHashSet<>();
         for (String guideToPharmacologyIdentifier : guideToPharmacologyIdentifiers) {
-            if (!cachedReferenceTherapeuticIdentifiers.contains(guideToPharmacologyIdentifier)) {
-                unfetchedReferenceTherapeuticIdentifiers.add(guideToPharmacologyIdentifier);
+            Objects.requireNonNull(guideToPharmacologyIdentifier, "guideToPharmacologyIdentifiers must not contain null");
+            if (!referenceTherapeuticCache.containsKey(guideToPharmacologyIdentifier)) {
+                unfetchedIdentifiers.add(guideToPharmacologyIdentifier);
             }
         }
 
-        return queryReferenceTherapeutics(unfetchedReferenceTherapeuticIdentifiers);
+        return unfetchedIdentifiers;
+    }
+
+    private static Map<String, ReferenceTherapeutic> indexByIdentifier(
+        Set<ReferenceTherapeutic> referenceTherapeutics) {
+
+        Map<String, ReferenceTherapeutic> byIdentifier = new LinkedHashMap<>();
+        for (ReferenceTherapeutic referenceTherapeutic : referenceTherapeutics) {
+            String identifier = referenceTherapeutic.getIdentifier();
+            if (identifier == null) {
+                throw new IllegalStateException("Found ReferenceTherapeutic with null identifier");
+            }
+            ReferenceTherapeutic previous = byIdentifier.get(identifier);
+            if (previous == null) {
+                byIdentifier.put(identifier, referenceTherapeutic);
+            } else if (previous.getDbId() != referenceTherapeutic.getDbId()) {
+                throw new IllegalStateException(
+                    "Found more than one ReferenceTherapeutic with identifier " + identifier
+                );
+            }
+        }
+        return byIdentifier;
     }
 
     private static Set<ReferenceTherapeutic> queryReferenceTherapeutics(Set<String> guideToPharmacologyIdentifiers) {

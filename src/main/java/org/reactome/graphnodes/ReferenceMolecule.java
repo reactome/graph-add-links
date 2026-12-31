@@ -14,18 +14,18 @@ import java.util.stream.Collectors;
 public class ReferenceMolecule extends IdentifierNode {
     private static final String REFERENCE_DATABASE_NAME = "ChEBI";
 
-    private static Set<ReferenceMolecule> referenceMoleculeCache = new LinkedHashSet<>();
+    private static Map<String, ReferenceMolecule> referenceMoleculeCache = new LinkedHashMap<>();
     private static ReferenceDatabase referenceDatabase;
 
-    public static Map<String, ReferenceMolecule> fetchReferenceMoleculesForChEBIIdentifiers(
+    public static synchronized Map<String, ReferenceMolecule> fetchReferenceMoleculesForChEBIIdentifiers(
         Set<String> chebiIdentifiers) {
 
-        referenceMoleculeCache.addAll(fetchNonCachedReferenceMolecules(chebiIdentifiers));
+        Set<String> unfetchedIdentifiers = getUnfetchedIdentifiers(chebiIdentifiers);
+        if (!unfetchedIdentifiers.isEmpty()) {
+            referenceMoleculeCache.putAll(indexByIdentifier(queryReferenceMolecules(unfetchedIdentifiers)));
+        }
 
-        return referenceMoleculeCache.stream().collect(Collectors.toMap(
-            rm -> rm.getIdentifier(),
-            rm -> rm
-        ));
+        return new LinkedHashMap<>(referenceMoleculeCache);
     }
 
     public ReferenceMolecule(long dbId, String identifier) {
@@ -69,18 +69,38 @@ public class ReferenceMolecule extends IdentifierNode {
         return referenceDatabase;
     }
 
-    private static Set<ReferenceMolecule> fetchNonCachedReferenceMolecules(Set<String> chebiIdentifiers) {
-        final List<String> cachedReferenceMoleculeIdentifiers =
-            referenceMoleculeCache.stream().map(rgp -> rgp.getIdentifier()).collect(Collectors.toList());
-
-        Set<String> unfetchedReferenceMoleculeIdentifiers = new LinkedHashSet<>();
+    private static Set<String> getUnfetchedIdentifiers(Set<String> chebiIdentifiers) {
+        Objects.requireNonNull(chebiIdentifiers, "chebiIdentifiers must not be null");
+        Set<String> unfetchedIdentifiers = new LinkedHashSet<>();
         for (String chebiIdentifier : chebiIdentifiers) {
-            if (!cachedReferenceMoleculeIdentifiers.contains(chebiIdentifier)) {
-                unfetchedReferenceMoleculeIdentifiers.add(chebiIdentifier);
+            Objects.requireNonNull(chebiIdentifier, "chebiIdentifiers must not contain null");
+            if (!referenceMoleculeCache.containsKey(chebiIdentifier)) {
+                unfetchedIdentifiers.add(chebiIdentifier);
             }
         }
 
-        return queryReferenceMolecules(unfetchedReferenceMoleculeIdentifiers);
+        return unfetchedIdentifiers;
+    }
+
+    private static Map<String, ReferenceMolecule> indexByIdentifier(
+        Set<ReferenceMolecule> referenceMolecules) {
+
+        Map<String, ReferenceMolecule> byIdentifier = new LinkedHashMap<>();
+        for (ReferenceMolecule referenceMolecule : referenceMolecules) {
+            String identifier = referenceMolecule.getIdentifier();
+            if (identifier == null) {
+                throw new IllegalStateException("Found ReferenceMolecule with null identifier");
+            }
+            ReferenceMolecule previous = byIdentifier.get(identifier);
+            if (previous == null) {
+                byIdentifier.put(identifier, referenceMolecule);
+            } else if (previous.getDbId() != referenceMolecule.getDbId()) {
+                throw new IllegalStateException(
+                    "Found more than one ReferenceMolecule with identifier " + identifier
+                );
+            }
+        }
+        return byIdentifier;
     }
 
     private static Set<ReferenceMolecule> queryReferenceMolecules(Set<String> chebiIdentifiers) {
