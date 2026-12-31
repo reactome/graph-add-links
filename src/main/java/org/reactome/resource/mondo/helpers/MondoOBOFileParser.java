@@ -25,11 +25,16 @@ import java.util.stream.Collectors;
  * Trailing modifiers ({@code {...}}) and comments ({@code ! ...}) are ignored on {@code id:}
  * and {@code is_obsolete:} lines and on block headers.
  *
+ * The file must start with an OBO header holding {@code format-version:} and
+ * {@code ontology: mondo}, before its first block; otherwise (an empty file, an HTML page,
+ * another ontology) it is refused with an {@link IllegalStateException}.
+ *
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  * Created 7/25/2025
  */
 public class MondoOBOFileParser {
 	private static final String MONDO_PREFIX = "MONDO:";
+	private static final String BYTE_ORDER_MARK = "\uFEFF";
 	private static final Pattern MONDO_ID = Pattern.compile("MONDO:\\d{7}");
 
 	private Path filePath;
@@ -43,13 +48,29 @@ public class MondoOBOFileParser {
 		try (BufferedReader reader = Files.newBufferedReader(getFilePath())) {
 			String line;
 			MondoTerm currentTerm = null;
+			boolean inFileHeader = true;
+			boolean hasFormatVersion = false;
+			boolean isMondoOntology = false;
+			boolean firstLine = true;
 			while ((line = reader.readLine()) != null) {
+				if (firstLine && line.startsWith(BYTE_ORDER_MARK)) {
+					line = line.substring(BYTE_ORDER_MARK.length());
+				}
+				firstLine = false;
 				line = line.trim();
 				if (line.isEmpty()) {
 					continue;
 				}
 
-				if (isBlockHeader(line)) {
+				if (inFileHeader && !isBlockHeader(line)) {
+					hasFormatVersion |= line.startsWith("format-version:");
+					isMondoOntology |= line.startsWith("ontology:") &&
+						firstToken(valueOf(line, "ontology:")).equals("mondo");
+				} else if (isBlockHeader(line)) {
+					if (inFileHeader) {
+						checkFileHeader(hasFormatVersion, isMondoOntology);
+						inFileHeader = false;
+					}
 					addIfCurrentMondoTerm(terms, currentTerm);
 					// Lines of a block other than [Term] (e.g. [Typedef]) belong to no term.
 					currentTerm = blockName(line).equals("[Term]") ? new MondoTerm() : null;
@@ -57,9 +78,20 @@ public class MondoOBOFileParser {
 					parseTermLine(currentTerm, line);
 				}
 			}
+			if (inFileHeader) {
+				checkFileHeader(hasFormatVersion, isMondoOntology);
+			}
 			addIfCurrentMondoTerm(terms, currentTerm);
 		}
 		return terms;
+	}
+
+	private void checkFileHeader(boolean hasFormatVersion, boolean isMondoOntology) {
+		if (!hasFormatVersion || !isMondoOntology) {
+			throw new IllegalStateException("The Mondo file " + getFilePath() + " is not a Mondo OBO file: " +
+				"its header, before the first block, has no " +
+				(!hasFormatVersion ? "'format-version:' line" : "'ontology: mondo' line"));
+		}
 	}
 
 	private static boolean isBlockHeader(String line) {
@@ -233,11 +265,12 @@ public class MondoOBOFileParser {
 			// in a comment, or in a malformed description.
 			if (qualifierStart < value.length() && value.charAt(qualifierStart) == '{') {
 				int qualifierEnd = value.indexOf('}', qualifierStart);
-				String qualifier = qualifierEnd >= 0 ?
-					value.substring(qualifierStart, qualifierEnd) : value.substring(qualifierStart);
-				Matcher matcher = SOURCE.matcher(qualifier);
-				while (matcher.find()) {
-					sources.add(matcher.group(1));
+				// A qualifier with no closing brace (a line cut off) names no source.
+				if (qualifierEnd >= 0) {
+					Matcher matcher = SOURCE.matcher(value.substring(qualifierStart, qualifierEnd));
+					while (matcher.find()) {
+						sources.add(matcher.group(1));
+					}
 				}
 			}
 			return new MondoXRef(identifier, sources);

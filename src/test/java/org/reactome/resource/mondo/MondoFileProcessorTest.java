@@ -225,12 +225,13 @@ public class MondoFileProcessorTest {
             term("MONDO:0000022", "a disease",
                 // Malformed descriptions holding a qualifier-like decoy: neither may be read as one.
                 "xref: DOID:90 \"{source=\"MONDO:equivalentTo\"}\" {source=\"EFO:1\"}",
-                "xref: DOID:91 \"a \\\" {source=\"MONDO:equivalentTo\"} b\" {source=\"EFO:1\"}")
+                "xref: DOID:91 \"a \\\" {source=\"MONDO:equivalentTo\"} b\" {source=\"EFO:1\"}"),
+            control()
         );
 
         Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
 
-        assertTrue(result.isEmpty(), "got " + result);
+        assertEquals(set(CONTROL_DOID), result.keySet());
     }
 
     @Test
@@ -267,12 +268,72 @@ public class MondoFileProcessorTest {
             term("MONDO:0000025", "a disease",
                 "is_obsolete: true",
                 "is_obsolete: false",
-                "xref: DOID:98 {source=\"MONDO:equivalentTo\"}")
+                "xref: DOID:98 {source=\"MONDO:equivalentTo\"}"),
+            control()
         );
 
         Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
 
-        assertTrue(result.isEmpty(), "got " + result);
+        assertEquals(set(CONTROL_DOID), result.keySet());
+    }
+
+    @Test
+    public void aQualifierCutOffBeforeItsClosingBraceNamesNoSource() throws IOException {
+        Path file = write(
+            term("MONDO:0000026", "a disease", "xref: DOID:99 {source=\"MONDO:equivalentTo\""),
+            control()
+        );
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set(CONTROL_DOID), result.keySet());
+    }
+
+    @Test
+    public void refusesAnEmptyFile() throws IOException {
+        assertRefused(writeRaw(""), "format-version");
+    }
+
+    @Test
+    public void refusesAnHtmlPage() throws IOException {
+        assertRefused(writeRaw(
+            "<!DOCTYPE html>\n<html><head><title>503 Service Unavailable</title></head>\n" +
+            "<body>[Term] id: MONDO:0000001</body></html>\n"), "format-version");
+    }
+
+    @Test
+    public void refusesAnotherOntology() throws IOException {
+        assertRefused(writeRaw(
+            "format-version: 1.2\nontology: doid\n\n" +
+            term("MONDO:0000001", "a disease", "xref: DOID:4 {source=\"MONDO:equivalentTo\"}")),
+            "ontology: mondo");
+    }
+
+    @Test
+    public void refusesAFileWhoseHeaderComesAfterABlock() throws IOException {
+        assertRefused(writeRaw(
+            term("MONDO:0000001", "a disease", "xref: DOID:4 {source=\"MONDO:equivalentTo\"}") +
+            "\n" + HEADER), "format-version");
+    }
+
+    @Test
+    public void refusesAFileCutOffAfterItsHeader() throws IOException {
+        assertRefused(write(), "no current MONDO term");
+    }
+
+    @Test
+    public void refusesAFileWithTermsButNoLinks() throws IOException {
+        assertRefused(write(term("MONDO:0000027", "a disease", "xref: NCIT:C2991 {source=\"MONDO:equivalentTo\"}")),
+            "No Disease Ontology identifier");
+    }
+
+    @Test
+    public void readsAFileStartingWithAByteOrderMark() throws IOException {
+        Path file = writeRaw("\uFEFF" + HEADER + "\n" + control());
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set(CONTROL_DOID), result.keySet());
     }
 
     @Test
@@ -283,6 +344,28 @@ public class MondoFileProcessorTest {
         Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
 
         assertEquals(set("0000021"), result.get("DOID:80"));
+    }
+
+    private static final String CONTROL_DOID = "DOID:1000";
+
+    /**
+     * @return A term that maps, so a fixture whose other terms map nothing is not refused as empty
+     */
+    private static String control() {
+        return term("MONDO:0001000", "control", "xref: " + CONTROL_DOID + " {source=\"MONDO:equivalentTo\"}");
+    }
+
+    private static void assertRefused(Path file, String messagePart) {
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+            () -> processor(file).getSourceToResourceIdentifiers());
+        assertTrue(e.getMessage().contains(messagePart), e.getMessage());
+        assertTrue(e.getMessage().contains(file.toString()), e.getMessage());
+    }
+
+    private Path writeRaw(String content) throws IOException {
+        Path file = tempDir.resolve("mondo.obo");
+        Files.write(file, content.getBytes(StandardCharsets.UTF_8));
+        return file;
     }
 
     private static String term(String id, String name, String... lines) {
