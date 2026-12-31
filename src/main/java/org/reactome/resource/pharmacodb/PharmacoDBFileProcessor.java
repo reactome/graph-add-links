@@ -2,24 +2,36 @@ package org.reactome.resource.pharmacodb;
 
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.reactome.fileprocessors.FileProcessor;
 
-import java.io.BufferedReader;
-import java.io.FileReader;
 import java.io.IOException;
-import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+
+import static org.reactome.utils.FileUtils.getCSVParser;
 
 /**
+ * Links Guide to Pharmacology ligands to PharmacoDB compounds through their PubChem CIDs: a ligand is linked to
+ * every PharmacoDB compound present with the same CID.
+ *
+ * Only CIDs made of digits are joined on. A missing CID is written as an empty cell or as "NA" (PharmacoDB's
+ * drugs_with_ids.csv uses "NA"), and joining on those would link every ligand without a CID to whichever compound
+ * without a CID came last.
+ *
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  *         Created 12/6/2023
  */
 public class PharmacoDBFileProcessor implements FileProcessor {
+    private static final Logger logger = LogManager.getLogger();
+
     private Path guideToPharmacologyMappingFilePath;
     private Path pharmacoDBMappingFilePath;
 
@@ -36,16 +48,15 @@ public class PharmacoDBFileProcessor implements FileProcessor {
     @Override
     public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
         Map<String, String> guideToPharmacology2PubChem = processGuideToPharmacologyFile();
-        Map<String, String> pubChem2PharmacoDB = processPharmacoDBFile();
+        Map<String, Set<String>> pubChem2PharmacoDB = processPharmacoDBFile();
 
         Map<String, Set<String>> guideToPharmacology2PharmacoDB = new HashMap<>();
         for (Map.Entry<String, String> entry : guideToPharmacology2PubChem.entrySet()) {
             String guideToPharmacologyId = entry.getKey();
             String pubChemId = entry.getValue();
-            String pharmacoDBId = pubChem2PharmacoDB.get(pubChemId);
 
-            if (isValidPharmacoDBId(pharmacoDBId)) {
-                guideToPharmacology2PharmacoDB.computeIfAbsent(guideToPharmacologyId, k -> new HashSet<>())
+            for (String pharmacoDBId : pubChem2PharmacoDB.getOrDefault(pubChemId, new TreeSet<>())) {
+                guideToPharmacology2PharmacoDB.computeIfAbsent(guideToPharmacologyId, k -> new TreeSet<>())
                     .add(pharmacoDBId);
             }
         }
@@ -55,61 +66,69 @@ public class PharmacoDBFileProcessor implements FileProcessor {
 
     private Map<String, String> processGuideToPharmacologyFile() {
         Map<String, String> guideToPharmacology2PubChem = new HashMap<>();
+        int ligandsWithoutCID = 0;
 
         try(CSVParser parser = getCSVParser(getGuideToPharmacologyFilePath())) {
-            parser.forEach(record -> guideToPharmacology2PubChem.put(
-                record.get("Ligand id"),
-                record.get("PubChem CID")
-            ));
+            for (CSVRecord record : parser) {
+                String ligandId = record.get("Ligand id").trim();
+                String pubChemId = record.get("PubChem CID").trim();
+                if (isValidPubChemId(pubChemId)) {
+                    guideToPharmacology2PubChem.put(ligandId, pubChemId);
+                } else {
+                    ligandsWithoutCID++;
+                }
+            }
         } catch (IOException e) {
             throw new RuntimeException("Unable to parse Guide To Pharmacology file", e);
         }
 
+        logger.info("Guide to Pharmacology: " + guideToPharmacology2PubChem.size() + " ligands with a PubChem CID; " +
+            ligandsWithoutCID + " without one (empty, \"NA\" or not a number) skipped");
         return guideToPharmacology2PubChem;
     }
 
-    private Map<String, String> processPharmacoDBFile() {
-        Map<String, String> pubChem2PharmacoDB = new HashMap<>();
+    private Map<String, Set<String>> processPharmacoDBFile() {
+        Map<String, Set<String>> pubChem2PharmacoDB = new HashMap<>();
+        int compoundsWithoutCID = 0;
 
-        try (CSVParser parser = new CSVParser(new FileReader(getPharmacoDBMappingFilePath().toString()),
+        try (CSVParser parser = new CSVParser(
+            Files.newBufferedReader(getPharmacoDBMappingFilePath(), StandardCharsets.UTF_8),
             CSVFormat.DEFAULT.withFirstRecordAsHeader())) {
 
-            parser.forEach(record -> {
+            for (CSVRecord record : parser) {
                 String status = record.get("PharmacoDB.status");
-                if (status.equalsIgnoreCase("present")) {
-                    pubChem2PharmacoDB.put(
-                        record.get("cid"),
-                        record.get("PharmacoDB.uid")
-                    );
+                String pubChemId = record.get("cid").trim();
+                String pharmacoDBId = record.get("PharmacoDB.uid").trim();
+                if (!status.trim().equalsIgnoreCase("present") || !isValidPharmacoDBId(pharmacoDBId)) {
+                    continue;
                 }
-            });
+                if (!isValidPubChemId(pubChemId)) {
+                    compoundsWithoutCID++;
+                    continue;
+                }
+                pubChem2PharmacoDB.computeIfAbsent(pubChemId, k -> new TreeSet<>()).add(pharmacoDBId);
+            }
         } catch (IOException e) {
             throw new RuntimeException("Unable to parse PharmacoDB file",e);
         }
 
+        pubChem2PharmacoDB.forEach((pubChemId, pharmacoDBIds) -> {
+            if (pharmacoDBIds.size() > 1) {
+                logger.warn("PharmacoDB: PubChem CID " + pubChemId + " is shared by " + pharmacoDBIds.size() +
+                    " compounds " + pharmacoDBIds + "; ligands with this CID are linked to all of them");
+            }
+        });
+        logger.info("PharmacoDB: " + pubChem2PharmacoDB.size() + " PubChem CIDs with a present compound; " +
+            compoundsWithoutCID + " present compounds without a CID (empty, \"NA\" or not a number) skipped");
         return pubChem2PharmacoDB;
     }
 
+    private boolean isValidPubChemId(String pubChemId) {
+        return pubChemId.matches("\\d+");
+    }
+
     private boolean isValidPharmacoDBId(String pharmacoDBId) {
-        return pharmacoDBId != null &&
-            !pharmacoDBId.isEmpty() &&
-            !pharmacoDBId.trim().isEmpty() &&
-            pharmacoDBId.matches("PDBC\\d+");
-    }
-
-    private CSVParser getCSVParser(Path csvFilePath) throws IOException {
-        return new CSVParser(
-            getReaderAfterVersionHeader(Files.newBufferedReader(csvFilePath)),
-            CSVFormat.DEFAULT.withFirstRecordAsHeader()
-        );
-    }
-
-    private Reader getReaderAfterVersionHeader(BufferedReader reader) throws IOException {
-        String header = reader.readLine();
-        if (!header.contains("GtoPdb Version")) {
-            reader.reset(); // Reset to beginning to include first line if not version header
-        }
-        return reader; // Return reader at proper position after version header, if exists
+        return pharmacoDBId.matches("PDBC\\d+");
     }
 
     private Path getGuideToPharmacologyFilePath() {
