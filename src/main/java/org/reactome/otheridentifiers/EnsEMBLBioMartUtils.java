@@ -125,6 +125,26 @@ public class EnsEMBLBioMartUtils {
         return reactomeSpeciesName;
     }
 
+    /**
+     * Returns the EnsEMBL BioMart species of a downloaded BioMart file, taken from its name's prefix
+     * (e.g. "mmusculus_uniprot" -> "mmusculus"), as set by the "localName" values in identifier-resources.json.
+     *
+     * @param filePath Path of a BioMart file named "&lt;biomartSpecies&gt;_&lt;suffix&gt;"
+     * @return EnsEMBL BioMart species name
+     * @throws IllegalArgumentException if the file name has no species prefix
+     */
+    public static String getBioMartSpeciesName(Path filePath) {
+        String fileName = filePath.getFileName().toString();
+        int separatorIndex = fileName.indexOf('_');
+        if (separatorIndex <= 0) {
+            throw new IllegalArgumentException(
+                "Unable to determine species from BioMart file name " + fileName +
+                " (expected <biomartSpecies>_<suffix>)"
+            );
+        }
+        return fileName.substring(0, separatorIndex);
+    }
+
     private static final Map<String, String> BIOMART_SPECIES_NAME_TO_REACTOME_SPECIES_NAME;
     static {
         Map<String, String> speciesNames = new LinkedHashMap<>();
