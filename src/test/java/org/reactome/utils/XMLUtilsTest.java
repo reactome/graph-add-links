@@ -37,6 +37,17 @@ public class XMLUtilsTest {
     }
 
     @Test
+    public void transformReplacesAnEarlierOutput() throws Exception {
+        Path output = write("out.csv", "earlier");
+
+        XMLUtils.transform(STYLESHEET, write("in.xml", validOrphanetXML()), output);
+
+        assertFalse(read(output).contains("earlier"), read(output));
+        assertTrue(read(output).contains("Q5TCS8"), read(output));
+        assertNoPartialFiles();
+    }
+
+    @Test
     public void aFailedTransformLeavesTheEarlierOutputAndNoPartialFile() throws IOException {
         Path output = write("out.csv", "earlier");
         Path cutOff = write("in.xml", validOrphanetXML().substring(0, validOrphanetXML().length() / 2));

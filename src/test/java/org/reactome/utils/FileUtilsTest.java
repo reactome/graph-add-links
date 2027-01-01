@@ -257,6 +257,28 @@ public class FileUtilsTest {
     }
 
     @Test
+    public void unzipFileReplacesAnEarlierExtract() throws IOException {
+        Files.write(tempDir.resolve("data.tsv"), "earlier".getBytes(StandardCharsets.UTF_8));
+        Path archive = zip(tempDir.resolve("a.zip"), "data.tsv", "new");
+
+        Path extracted = FileUtils.unzipFile(archive, "data.tsv");
+
+        assertEquals("new", read(extracted));
+        assertNoPartialFiles(tempDir);
+    }
+
+    @Test
+    public void gunzipFileReplacesAnEarlierOutput() throws IOException {
+        Files.write(tempDir.resolve("data.csv"), "earlier".getBytes(StandardCharsets.UTF_8));
+        Path archive = gzip(tempDir.resolve("data.csv.gz"), "new");
+
+        Path output = FileUtils.gunzipFile(archive);
+
+        assertEquals("new", read(output));
+        assertNoPartialFiles(tempDir);
+    }
+
+    @Test
     public void gunzipFileWritesTheFileWithoutItsSuffixAndReturnsIt() throws IOException {
         Path archive = gzip(tempDir.resolve("data.csv.gz"), "a,b");
 
