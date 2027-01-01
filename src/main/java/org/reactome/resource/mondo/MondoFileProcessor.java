@@ -19,20 +19,32 @@ public class MondoFileProcessor implements FileProcessor {
 		this.filePath = filePath;
 	}
 
+	/**
+	 * @return Each Disease Ontology identifier (e.g. "DOID:162") mapped to the MONDO ids (without
+	 * their prefix) Mondo states are equivalent to it
+	 * @throws IllegalStateException If the file is not a whole Mondo OBO file (see
+	 * {@link MondoOBOFileParser}), has no current MONDO term, or maps no DOID
+	 */
 	@Override
 	public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
-		if (this.diseaseOntologyToResourceIdentifiers == null ||
-			this.diseaseOntologyToResourceIdentifiers.isEmpty()) {
-			this.diseaseOntologyToResourceIdentifiers = new HashMap<>();
-
+		if (this.diseaseOntologyToResourceIdentifiers == null) {
 			MondoOBOFileParser mondoOBOFileParser = new MondoOBOFileParser(getFilePath());
 			List<MondoOBOFileParser.MondoTerm> mondoTerms = mondoOBOFileParser.parseOBOFile();
+			if (mondoTerms.isEmpty()) {
+				throw new IllegalStateException("The Mondo file " + getFilePath() + " has no current MONDO term");
+			}
+
+			Map<String, Set<String>> diseaseOntologyToMondo = new HashMap<>();
 			for (MondoOBOFileParser.MondoTerm mondoTerm : mondoTerms) {
 				for (String doID : mondoTerm.getDiseaseOntologyXRefs()) {
-					this.diseaseOntologyToResourceIdentifiers.computeIfAbsent(doID, k -> new TreeSet<>())
-						.add(mondoTerm.getId());
+					diseaseOntologyToMondo.computeIfAbsent(doID, k -> new TreeSet<>()).add(mondoTerm.getId());
 				}
 			}
+			if (diseaseOntologyToMondo.isEmpty()) {
+				throw new IllegalStateException(
+					"No Disease Ontology identifier maps to a MONDO term in " + getFilePath());
+			}
+			this.diseaseOntologyToResourceIdentifiers = diseaseOntologyToMondo;
 		}
 
 		return this.diseaseOntologyToResourceIdentifiers;
