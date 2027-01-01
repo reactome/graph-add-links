@@ -6,13 +6,13 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-import static org.reactome.utils.FileUtils.unzipFile;
+import static org.reactome.utils.FileUtils.getPathWithoutZipExtension;
+import static org.reactome.utils.FileUtils.gunzipFile;
 
 /**
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
@@ -31,7 +31,7 @@ public class ZincFileProcessor implements FileProcessor {
 
     @Override
     public Map<String, Set<String>> getSourceToResourceIdentifiers() throws IOException {
-        unzipFile(getFilePath());
+        gunzipFile(getFilePath());
 
         if (chebiToResourceIdentifiers == null || chebiToResourceIdentifiers.isEmpty()) {
             this.chebiToResourceIdentifiers = new HashMap<>();
@@ -52,8 +52,7 @@ public class ZincFileProcessor implements FileProcessor {
     }
 
     private Path getUnzippedFilePath() {
-        String unzippedFilePathAsString = getFilePath().toString().replace(".gz","");
-        return Paths.get(unzippedFilePathAsString);
+        return getPathWithoutZipExtension(getFilePath());
     }
 
     private Path getFilePath() {
