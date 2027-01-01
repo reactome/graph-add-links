@@ -225,12 +225,13 @@ public class MondoFileProcessorTest {
             term("MONDO:0000022", "a disease",
                 // Malformed descriptions holding a qualifier-like decoy: neither may be read as one.
                 "xref: DOID:90 \"{source=\"MONDO:equivalentTo\"}\" {source=\"EFO:1\"}",
-                "xref: DOID:91 \"a \\\" {source=\"MONDO:equivalentTo\"} b\" {source=\"EFO:1\"}")
+                "xref: DOID:91 \"a \\\" {source=\"MONDO:equivalentTo\"} b\" {source=\"EFO:1\"}"),
+            control()
         );
 
         Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
 
-        assertTrue(result.isEmpty(), "got " + result);
+        assertEquals(set(CONTROL_DOID), result.keySet());
     }
 
     @Test
@@ -267,12 +268,140 @@ public class MondoFileProcessorTest {
             term("MONDO:0000025", "a disease",
                 "is_obsolete: true",
                 "is_obsolete: false",
-                "xref: DOID:98 {source=\"MONDO:equivalentTo\"}")
+                "xref: DOID:98 {source=\"MONDO:equivalentTo\"}"),
+            control()
         );
 
         Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
 
-        assertTrue(result.isEmpty(), "got " + result);
+        assertEquals(set(CONTROL_DOID), result.keySet());
+    }
+
+    @Test
+    public void aQualifierCutOffBeforeItsClosingBraceNamesNoSource() throws IOException {
+        Path file = write(
+            term("MONDO:0000026", "a disease", "xref: DOID:99 {source=\"MONDO:equivalentTo\""),
+            control()
+        );
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set(CONTROL_DOID), result.keySet());
+    }
+
+    @Test
+    public void refusesAnEmptyFile() throws IOException {
+        assertRefused(writeRaw(""), "format-version");
+    }
+
+    @Test
+    public void refusesAnHtmlPage() throws IOException {
+        assertRefused(writeRaw(
+            "<!DOCTYPE html>\n<html><head><title>503 Service Unavailable</title></head>\n" +
+            "<body>[Term] id: MONDO:0000001</body></html>\n"), "format-version");
+    }
+
+    @Test
+    public void refusesAnotherOntology() throws IOException {
+        assertRefused(writeRaw(
+            "format-version: 1.2\nontology: doid\n\n" +
+            term("MONDO:0000001", "a disease", "xref: DOID:4 {source=\"MONDO:equivalentTo\"}")),
+            "ontology: mondo");
+    }
+
+    @Test
+    public void refusesAFileWhoseHeaderComesAfterABlock() throws IOException {
+        assertRefused(writeRaw(
+            term("MONDO:0000001", "a disease", "xref: DOID:4 {source=\"MONDO:equivalentTo\"}") +
+            "\n" + HEADER), "format-version");
+    }
+
+    @Test
+    public void refusesAFileWithNoTerms() throws IOException {
+        assertRefused(write(), "no current MONDO term");
+    }
+
+    @Test
+    public void refusesAFileCutOffAfterItsHeader() throws IOException {
+        assertRefused(writeRaw(HEADER), "no current MONDO term");
+    }
+
+    @Test
+    public void refusesAFileWithTermsButNoLinks() throws IOException {
+        assertRefused(write(term("MONDO:0000027", "a disease", "xref: NCIT:C2991 {source=\"MONDO:equivalentTo\"}")),
+            "No Disease Ontology identifier");
+    }
+
+    @Test
+    public void refusesAFileCutOffAmongItsTerms() throws IOException {
+        String terms = term("MONDO:0000028", "a disease", "xref: DOID:4 {source=\"MONDO:equivalentTo\"}") + "\n" +
+            term("MONDO:0000029", "cut off", "xref: DOID:5 {source=\"MONDO:equivalentTo\"}");
+        assertRefused(writeRaw(HEADER + "\n" + terms), "cut off");
+        assertRefused(writeRaw(HEADER + "\n" + terms + "\n[Typedef]\n" + terms), "cut off");
+    }
+
+    @Test
+    public void refusesAFileCutOffInsideABlockHeader() throws IOException {
+        String terms = term("MONDO:0000030", "a disease", "xref: DOID:4 {source=\"MONDO:equivalentTo\"}");
+        for (String cut : Arrays.asList("[", "[T", "[Ter", "[Term", "[Typedef")) {
+            assertRefused(writeRaw(HEADER + "\n" + terms + "\n" + cut), "no closing ']'");
+        }
+    }
+
+    @Test
+    public void refusesAMalformedBlockHeaderInsideTheFile() throws IOException {
+        assertRefused(write(control(), "[Term\nid: MONDO:0000032\nname: malformed\n"), "no closing ']'");
+    }
+
+    @Test
+    public void anUnknownBlockAfterTheLastTermDoesNotShowTheFileIsWhole() throws IOException {
+        String terms = term("MONDO:0000031", "a disease", "xref: DOID:4 {source=\"MONDO:equivalentTo\"}");
+        assertRefused(writeRaw(HEADER + "\n" + terms + "\n[Foo]\nid: x\n"), "cut off");
+    }
+
+    @Test
+    public void anInstanceAfterTheLastTermShowsTheFileIsWhole() throws IOException {
+        Path file = writeRaw(HEADER + "\n" + control() + "\n[Instance]\nid: x\n");
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set(CONTROL_DOID), result.keySet());
+    }
+
+    @Test
+    public void readsAFileCutOffAmongItsTypedefs() throws IOException {
+        Path file = writeRaw(HEADER + "\n" + control() + "\n" + TYPEDEF + "\n[Typedef]\nid: BFO:00");
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set(CONTROL_DOID), result.keySet());
+    }
+
+    @Test
+    public void refusesAFileThatIsNotUtf8() throws IOException {
+        Path file = tempDir.resolve("mondo.obo");
+        Files.write(file, (HEADER + "\n" + control() + "\n" + TYPEDEF).getBytes(StandardCharsets.UTF_16));
+        assertRefused(file, "not UTF-8");
+    }
+
+    @Test
+    public void refusesAnOntologyWhoseIdOnlyStartsWithMondo() throws IOException {
+        assertRefused(writeRaw("format-version: 1.2\nontology: mondo-base\n\n" + control() + "\n" + TYPEDEF),
+            "ontology: mondo");
+    }
+
+    @Test
+    public void refusesAHeaderWithoutFormatVersion() throws IOException {
+        assertRefused(writeRaw("ontology: mondo\n\n" + control() + "\n" + TYPEDEF), "format-version");
+    }
+
+    @Test
+    public void readsAFileStartingWithAByteOrderMark() throws IOException {
+        Path file = writeRaw("\uFEFF" + HEADER + "\n" + control() + "\n" + TYPEDEF);
+
+        Map<String, Set<String>> result = processor(file).getSourceToResourceIdentifiers();
+
+        assertEquals(set(CONTROL_DOID), result.keySet());
     }
 
     @Test
@@ -285,6 +414,30 @@ public class MondoFileProcessorTest {
         assertEquals(set("0000021"), result.get("DOID:80"));
     }
 
+    private static final String TYPEDEF = "[Typedef]\nid: BFO:0000050\nname: part of\n";
+
+    private static final String CONTROL_DOID = "DOID:1000";
+
+    /**
+     * @return A term that maps, so a fixture whose other terms map nothing is not refused as empty
+     */
+    private static String control() {
+        return term("MONDO:0001000", "control", "xref: " + CONTROL_DOID + " {source=\"MONDO:equivalentTo\"}");
+    }
+
+    private static void assertRefused(Path file, String messagePart) {
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+            () -> processor(file).getSourceToResourceIdentifiers());
+        assertTrue(e.getMessage().contains(messagePart), e.getMessage());
+        assertTrue(e.getMessage().contains(file.toString()), e.getMessage());
+    }
+
+    private Path writeRaw(String content) throws IOException {
+        Path file = tempDir.resolve("mondo.obo");
+        Files.write(file, content.getBytes(StandardCharsets.UTF_8));
+        return file;
+    }
+
     private static String term(String id, String name, String... lines) {
         StringBuilder block = new StringBuilder("[Term]\nid: " + id + "\nname: " + name + "\n");
         for (String line : lines) {
@@ -293,10 +446,11 @@ public class MondoFileProcessorTest {
         return block.toString();
     }
 
+    /**
+     * @return A file with the header, the blocks and, as in mondo.obo, a [Typedef] after them all
+     */
     private Path write(String... blocks) throws IOException {
-        Path file = tempDir.resolve("mondo.obo");
-        Files.write(file, (HEADER + "\n" + String.join("\n", blocks)).getBytes(StandardCharsets.UTF_8));
-        return file;
+        return writeRaw(HEADER + "\n" + String.join("\n", blocks) + "\n" + TYPEDEF);
     }
 
     private static MondoFileProcessor processor(Path file) {
