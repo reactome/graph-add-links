@@ -5,17 +5,32 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.function.BiConsumer;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
+ * Reads the current Mondo terms of mondo.obo.
+ *
+ * Only {@code [Term]} blocks whose id is a MONDO id ({@code MONDO:} and seven digits) are kept.
+ * Any line starting with {@code [} is a block header: it ends the current term, and the lines
+ * of a block other than {@code [Term]} ({@code [Typedef]}, {@code [Instance]}) are skipped.
+ * The terms mondo.obo imports from other ontologies (CHEBI, GO, genes, ...) are skipped, as are
+ * terms with any {@code is_obsolete: true} line and terms with more than one {@code id:} line.
+ * Trailing modifiers ({@code {...}}) and comments ({@code ! ...}) are ignored on {@code id:}
+ * and {@code is_obsolete:} lines and on block headers.
+ *
  * @author Joel Weiser (joel.weiser@oicr.on.ca)
  * Created 7/25/2025
  */
 public class MondoOBOFileParser {
+	private static final String MONDO_PREFIX = "MONDO:";
+	private static final Pattern MONDO_ID = Pattern.compile("MONDO:\\d{7}");
+
 	private Path filePath;
 
 	public MondoOBOFileParser(Path filePath) {
@@ -33,39 +48,66 @@ public class MondoOBOFileParser {
 					continue;
 				}
 
-				if (line.equals("[Term]")) {
-					if (currentTerm != null && currentTerm.getId() != null && currentTerm.getName() != null) {
-						terms.add(currentTerm);
-					}
-					currentTerm = new MondoTerm();
+				if (isBlockHeader(line)) {
+					addIfCurrentMondoTerm(terms, currentTerm);
+					// Lines of a block other than [Term] (e.g. [Typedef]) belong to no term.
+					currentTerm = blockName(line).equals("[Term]") ? new MondoTerm() : null;
 				} else if (currentTerm != null) {
-					handleMondoTermAttributeParsing(currentTerm, line);
+					parseTermLine(currentTerm, line);
 				}
 			}
-
-			// Add last term
-			if (currentTerm != null && currentTerm.getId() != null && currentTerm.getName() != null) {
-				terms.add(currentTerm);
-			}
+			addIfCurrentMondoTerm(terms, currentTerm);
 		}
 		return terms;
 	}
 
-	private void handleMondoTermAttributeParsing(MondoTerm currentTerm, String line) {
-		Map<String, BiConsumer<String, MondoTerm>> handlers = new HashMap<>();
-		handlers.put("id:",    (value, term) -> term.setId(value.replaceFirst("MONDO:", "").trim()));
-		handlers.put("name:",  (value, term) -> term.setName(value.trim()));
-		handlers.put("def:",   (value, term) -> term.setDef(value.trim()));
-		handlers.put("xref:",  (value, term) -> term.addXRef(value.replaceFirst("\\{.*}", "").trim()));
+	private static boolean isBlockHeader(String line) {
+		return line.startsWith("[");
+	}
 
-		for (Map.Entry<String, BiConsumer<String, MondoTerm>> entry : handlers.entrySet()) {
-			String prefix = entry.getKey();
-			if (line.startsWith(prefix)) {
-				String value = line.substring(prefix.length());
-				entry.getValue().accept(value, currentTerm);
-				break; // stop after first match
-			}
+	/**
+	 * @return The header up to its closing bracket, e.g. "[Term]" for "[Term] ! a comment"
+	 */
+	private static String blockName(String header) {
+		int end = header.indexOf(']');
+		return end >= 0 ? header.substring(0, end + 1) : header;
+	}
+
+	private static void addIfCurrentMondoTerm(List<MondoTerm> terms, MondoTerm term) {
+		if (term != null && term.isMondoTerm() && !term.hasDuplicateId() && term.getName() != null &&
+			!term.isObsolete()) {
+			terms.add(term);
 		}
+	}
+
+	private static void parseTermLine(MondoTerm term, String line) {
+		if (line.startsWith("id:")) {
+			term.setRawId(firstToken(valueOf(line, "id:")));
+		} else if (line.startsWith("name:")) {
+			term.setName(valueOf(line, "name:"));
+		} else if (line.startsWith("def:")) {
+			term.setDef(valueOf(line, "def:"));
+		} else if (line.startsWith("is_obsolete:")) {
+			// Once marked obsolete, a term stays obsolete, whatever a later is_obsolete: line says.
+			if (firstToken(valueOf(line, "is_obsolete:")).equals("true")) {
+				term.setObsolete(true);
+			}
+		} else if (line.startsWith("xref:")) {
+			term.addXRef(MondoXRef.parse(valueOf(line, "xref:")));
+		}
+	}
+
+	private static String valueOf(String line, String tag) {
+		return line.substring(tag.length()).trim();
+	}
+
+	/**
+	 * @return The value without a trailing modifier ({...}) or comment (! ...): the values
+	 * read through this (an id, a boolean) contain no whitespace.
+	 */
+	private static String firstToken(String value) {
+		String token = value.split("[\\s{!]", 2)[0];
+		return token;
 	}
 
 	private Path getFilePath() {
@@ -73,18 +115,24 @@ public class MondoOBOFileParser {
 	}
 
 	public static class MondoTerm {
-		private String id;
+		private String rawId;
 		private String name;
 		private String def;
-		private List<String> xrefs;
+		private boolean obsolete;
+		private boolean duplicateId;
+		private List<MondoXRef> xrefs = new ArrayList<>();
 
 		@Override
 		public String toString() {
 			return getId() + " - " + name;
 		}
 
+		/**
+		 * @return The MONDO id without its "MONDO:" prefix (e.g. "0000001"), as the Mondo
+		 * ReferenceDatabase's accessURL expects.
+		 */
 		public String getId() {
-			return this.id;
+			return isMondoTerm() ? this.rawId.substring(MONDO_PREFIX.length()) : this.rawId;
 		}
 
 		public String getName() {
@@ -95,20 +143,45 @@ public class MondoOBOFileParser {
 			return this.def;
 		}
 
+		public boolean isObsolete() {
+			return this.obsolete;
+		}
+
+		/**
+		 * @return Every cross-referenced identifier, without its qualifier.
+		 */
 		public List<String> getXRefs() {
-			if (this.xrefs == null) {
-				this.xrefs = new ArrayList<>();
-			}
-
-			return this.xrefs;
+			return this.xrefs.stream().map(MondoXRef::getIdentifier).collect(Collectors.toList());
 		}
 
+		/**
+		 * @return The Disease Ontology identifiers (e.g. "DOID:162") Mondo states are equivalent
+		 * to this term. A DOID cross-reference is kept only when its qualifier includes the source
+		 * MONDO:equivalentTo, or MONDO:equivalentObsolete (the DOID term is obsolete but was
+		 * equivalent to this one). Any other qualifier, or none, is not an equivalence.
+		 * Obsolete terms are left out by {@link MondoOBOFileParser#parseOBOFile()}, not here.
+		 */
 		public List<String> getDiseaseOntologyXRefs() {
-			return getXRefs().stream().filter(xref -> xref.contains("DOID")).collect(Collectors.toList());
+			return this.xrefs.stream()
+				.filter(MondoXRef::isDiseaseOntology)
+				.filter(MondoXRef::isEquivalent)
+				.map(MondoXRef::getIdentifier)
+				.collect(Collectors.toList());
 		}
 
-		private void setId(String id) {
-			this.id = id;
+		private boolean isMondoTerm() {
+			return this.rawId != null && MONDO_ID.matcher(this.rawId).matches();
+		}
+
+		private boolean hasDuplicateId() {
+			return this.duplicateId;
+		}
+
+		private void setRawId(String rawId) {
+			if (this.rawId != null) {
+				this.duplicateId = true;
+			}
+			this.rawId = rawId;
 		}
 
 		private void setName(String name) {
@@ -119,12 +192,90 @@ public class MondoOBOFileParser {
 			this.def = def;
 		}
 
-		private void addXRef(String xref) {
-			if (this.xrefs == null) {
-				this.xrefs = new ArrayList<>();
-			}
+		private void setObsolete(boolean obsolete) {
+			this.obsolete = obsolete;
+		}
 
+		private void addXRef(MondoXRef xref) {
 			this.xrefs.add(xref);
+		}
+	}
+
+	/**
+	 * One xref line's value, e.g. {@code DOID:162 {source="MONDO:equivalentTo", source="EFO:0000311"}}.
+	 * Its form is: identifier, optional quoted description, optional {qualifier}, optional ! comment.
+	 */
+	static class MondoXRef {
+		private static final Pattern SOURCE = Pattern.compile("(?<![\\w:])source\\s*=\\s*\"([^\"]*)\"");
+		private static final Set<String> EQUIVALENCE_SOURCES = new HashSet<>(Arrays.asList(
+			"MONDO:equivalentTo",
+			"MONDO:equivalentObsolete"
+		));
+
+		private final String identifier;
+		private final Set<String> sources;
+
+		private MondoXRef(String identifier, Set<String> sources) {
+			this.identifier = identifier;
+			this.sources = sources;
+		}
+
+		static MondoXRef parse(String value) {
+			String identifier = value.split("[\\s{!]", 2)[0];
+			int qualifierStart = skipWhitespace(value, afterDescription(value, identifier.length()));
+
+			Set<String> sources = new HashSet<>();
+			// A qualifier only right after the identifier and description: a '{' further on is
+			// in a comment, or in a malformed description.
+			if (qualifierStart < value.length() && value.charAt(qualifierStart) == '{') {
+				int qualifierEnd = value.indexOf('}', qualifierStart);
+				String qualifier = qualifierEnd >= 0 ?
+					value.substring(qualifierStart, qualifierEnd) : value.substring(qualifierStart);
+				Matcher matcher = SOURCE.matcher(qualifier);
+				while (matcher.find()) {
+					sources.add(matcher.group(1));
+				}
+			}
+			return new MondoXRef(identifier, sources);
+		}
+
+		/**
+		 * @return The index just after the xref's optional quoted description, which may itself
+		 * contain '{' ({@code DOID:4 "a {b" {source=...}}), or {@code from} if it has none.
+		 */
+		private static int afterDescription(String value, int from) {
+			int i = skipWhitespace(value, from);
+			if (i >= value.length() || value.charAt(i) != '"') {
+				return from;
+			}
+			for (i = i + 1; i < value.length(); i++) {
+				if (value.charAt(i) == '\\') {
+					i++;
+				} else if (value.charAt(i) == '"') {
+					return i + 1;
+				}
+			}
+			return value.length();
+		}
+
+		private static int skipWhitespace(String value, int from) {
+			int i = from;
+			while (i < value.length() && Character.isWhitespace(value.charAt(i))) {
+				i++;
+			}
+			return i;
+		}
+
+		String getIdentifier() {
+			return this.identifier;
+		}
+
+		boolean isDiseaseOntology() {
+			return this.identifier.startsWith("DOID:");
+		}
+
+		boolean isEquivalent() {
+			return this.sources.stream().anyMatch(EQUIVALENCE_SOURCES::contains);
 		}
 	}
 }
