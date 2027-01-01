@@ -174,7 +174,7 @@ public class ZincBasicFileRetrieverTest {
 
     private ZincBasicFileRetriever newRetriever() {
         DownloadInfo.Downloadable downloadable = TestDownloadables.create(
-            "ZincFDAApproved", baseURL(), REMOTE_FILE_NAME, LOCAL_FILE_NAME, this.downloadDirectory
+            "ZincSubstances", baseURL(), REMOTE_FILE_NAME, LOCAL_FILE_NAME, this.downloadDirectory
         );
         return new ZincBasicFileRetriever(downloadable, ZincFileFormat.ORTHOLOGS_CSV);
     }

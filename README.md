@@ -58,14 +58,14 @@ The following are the resources linked to by Reactome (as of July 2025):
 - Xenbase
 - ZFIN
 - Zinc
-- ZincBiogenic
-- ZincFDAApproved
-- ZincInvestigational
-- ZincMetabolites
-- ZincPredictionsPurchasable
 - ZincSubstances
 - ZincTarget
-- ZincWorldDrugs
+
+ZincBiogenic, ZincFDAApproved, ZincInvestigational, ZincMetabolites, ZincPredictionsPurchasable and ZincWorldDrugs are
+not run for now: ZINC15 answers automated requests with a CAPTCHA, and these six check each ortholog's ZINC15 listing
+page while processing, so they would fail every release (#38). Their classes are kept; restoring them is reverting the
+pull request that removed them from `identifier-resources.json`, once ZINC15's files and listing pages can be reached
+reliably (see #38 for what else that needs).
 
 # Code-organization
 

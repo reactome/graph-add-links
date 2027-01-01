@@ -15,8 +15,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Checks that every resource downloading from ZINC15 uses the checking ZINC retriever, with the format of the file it
- * downloads. Resources share zinc_uniprot_ortholog.csv, and whichever takes its lock first writes it for all of them,
- * so one resource with an unchecked retriever could save a CAPTCHA page for every one.
+ * downloads. Resources can share zinc_uniprot_ortholog.csv (only ZincSubstances downloads it while the six resources
+ * that check ZINC15 listings are removed, #38), and whichever takes its lock first writes it for all of them, so one
+ * resource with an unchecked retriever could save a CAPTCHA page for every one.
  */
 public class ZincRetrieverConfigurationTest {
 
@@ -46,6 +47,6 @@ public class ZincRetrieverConfigurationTest {
             }
         }
 
-        assertEquals(8, zinc15Resources.size(), "ZINC15 resources found: " + zinc15Resources);
+        assertEquals(2, zinc15Resources.size(), "ZINC15 resources found: " + zinc15Resources);
     }
 }
